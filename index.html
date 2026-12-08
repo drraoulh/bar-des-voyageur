@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bar des Voyageur — Stock & Compta</title>
+<style>
+:root{--bg:#14110f;--card:#1f1a17;--card2:#2a231f;--line:#3a312b;--txt:#f3ebe2;--mut:#a89b8d;--acc:#e8a33d;--ok:#5cbf7a;--bad:#e5604f;--blue:#5aa9e6}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.4 system-ui,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;flex-wrap:wrap}
+h1{font-size:18px;margin:0;color:var(--acc)}.badge{font-size:11px;padding:2px 8px;border-radius:99px;background:var(--card2);color:var(--mut)}
+.badge.on{background:#1d3a28;color:var(--ok)}
+nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}nav button{background:none;border:0;color:var(--mut);padding:8px 12px;border-radius:8px;cursor:pointer;font-size:14px}
+nav button.act{background:var(--card2);color:var(--acc)}
+main{padding:16px;max-width:1100px;margin:auto}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.k{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em}.v{font-size:26px;font-weight:700;margin-top:4px}
+.v.ok{color:var(--ok)}.v.bad{color:var(--bad)}.v.acc{color:var(--acc)}.sub{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);font-size:14px}
+th{color:var(--mut);font-weight:500;font-size:12px}td.r,th.r{text-align:right}
+.tw{overflow-x:auto}
+button.b,.btn{background:var(--acc);color:#1a1209;border:0;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:14px}
+button.g{background:var(--card2);color:var(--txt);border:1px solid var(--line)}button.d{background:none;color:var(--bad);border:0;cursor:pointer}
+button.sm{padding:4px 10px;font-size:13px}
+input,select,textarea{background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px;font-size:14px;width:100%}
+label{display:block;font-size:12px;color:var(--mut);margin-bottom:10px}label input,label select{margin-top:4px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row.sp{justify-content:space-between}
+.form{display:grid;gap:0 12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+h2{font-size:16px;margin:20px 0 10px}h2:first-child{margin-top:0}
+.bar{height:14px;background:var(--card2);border-radius:99px;overflow:hidden;display:flex;margin:10px 0}
+.bar i{display:block;height:100%}.leg{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
+.leg b{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+.low{color:var(--bad);font-weight:600}.tag{font-size:11px;padding:2px 7px;border-radius:6px;background:var(--card2)}
+.tag.in{color:var(--ok)}.tag.out{color:var(--bad)}.tag.adj{color:var(--blue)}
+.cas{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.ctr{display:flex;align-items:center;gap:8px;margin-top:8px}.ctr span{min-width:40px;text-align:center;font-weight:700;font-size:20px}
+.warn{background:#3a2218;border:1px solid var(--bad);padding:10px;border-radius:10px;margin-bottom:12px;font-size:13px}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--card2);border:1px solid var(--acc);padding:10px 16px;border-radius:10px;z-index:9}
+</style>
+</head>
+<body>
+<header>
+  <h1>🍺 Bar des Voyageur</h1><span id="mode" class="badge"></span>
+  <nav id="nav"></nav>
+</header>
+<main id="app"></main>
+<script>
+/* ============ COUCHE DONNÉES : mock local OU Supabase ============ */
+const TABLES=['products','movements','transactions','casier_log','settings'];
+const cfg=JSON.parse(localStorage.getItem('bdv_cfg')||'{}'); // {url,key}
+const useSB=!!(cfg.url&&cfg.key);
+const uid=()=>crypto.randomUUID();
+const mock={
+  _g(t){return JSON.parse(localStorage.getItem('bdv_'+t)||'[]')},_s(t,d){localStorage.setItem('bdv_'+t,JSON.stringify(d))},
+  async list(t){return this._g(t)},
+  async insert(t,r){const d=this._g(t);d.push(r);this._s(t,d);return r},
+  async update(t,id,p,pk='id'){const d=this._g(t);const i=d.findIndex(x=>x[pk]===id);if(i>=0)Object.assign(d[i],p);this._s(t,d)},
+  async upsert(t,r,pk='id'){const d=this._g(t);const i=d.findIndex(x=>x[pk]===r[pk]);i>=0?Object.assign(d[i],r):d.push(r);this._s(t,d)},
+  async remove(t,id,pk='id'){this._s(t,this._g(t).filter(x=>x[pk]!==id))}
+};
+const sb={
+  async _f(path,opt={}){
+    const r=await fetch(cfg.url.replace(/\/$/,'')+'/rest/v1/'+path,{...opt,headers:{apikey:cfg.key,Authorization:'Bearer '+cfg.key,'Content-Type':'application/json',Prefer:'return=representation,resolution=merge-duplicates',...(opt.headers||{})}});
+    if(!r.ok)throw new Error(await r.text());const t=await r.text();return t?JSON.parse(t):null},
+  list(t){return this._f(t+'?select=*&limit=10000')},
+  async insert(t,r){await this._f(t,{method:'POST',body:JSON.stringify(r)});return r},
+  update(t,id,p,pk='id'){return this._f(`${t}?${pk}=eq.${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify(p)})},
+  upsert(t,r){return this._f(t,{method:'POST',body:JSON.stringify(r)})},
+  remove(t,id,pk='id'){return this._f(`${t}?${pk}=eq.${encodeURIComponent(id)}`,{method:'DELETE'})}
+};
+const db=useSB?sb:mock;
+
+/* ============ ÉTAT ============ */
+let S={products:[],movements:[],transactions:[],casier_log:[],settings:{casiers_total:180,vides:0,fournisseur:0,perdus:0,consigne:0}};
+let view='dashboard';
+const today=()=>new Date().toISOString().slice(0,10);
+const eur=n=>(+n||0).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=s=>document.querySelector(s);
+function toast(m){const e=document.createElement('div');e.className='toast';e.textContent=m;document.body.append(e);setTimeout(()=>e.remove(),2500)}
+
+async function load(){
+  try{
+    for(const t of TABLES){
+      const rows=await db.list(t);
+      if(t==='settings'){rows.forEach(r=>S.settings[r.key]=r.value)}else S[t]=rows;
+    }
+  }catch(e){alert('Erreur base de données : '+e.message+'\n\nRetour au mode local.');localStorage.removeItem('bdv_cfg');location.reload();return}
+  if(!useSB&&!S.products.length&&!localStorage.getItem('bdv_seeded'))await seed();
+  render();
+}
+async function seed(){
+  const P=[['Kronenbourg 25cl','Bière',24,17,1.5,240],['Heineken 25cl','Bière',24,22,2,120],['Coca-Cola 33cl','Soft',24,16,2,96],['Perrier 33cl','Soft',24,15,2,48],['Jus d’orange 25cl','Soft',24,18,2.5,24]];
+  for(const [name,category,u,b,s,stock] of P){const p={id:uid(),name,category,units_per_casier:u,buy_price_casier:b,sell_price_unit:s,stock,min_casiers:2};S.products.push(p);await db.insert('products',p)}
+  localStorage.setItem('bdv_seeded','1');
+}
+async function setSetting(k,v){S.settings[k]=v;await db.upsert('settings',{key:k,value:v},'key')}
+async function logCasier(field,delta,note){const r={id:uid(),date:today(),field,delta,note:note||''};S.casier_log.unshift(r);await db.insert('casier_log',r)}
+
+/* ============ CALCULS ============ */
+const casiersPleins=p=>p.stock/p.units_per_casier;
+const totalPleins=()=>S.products.reduce((a,p)=>a+Math.floor(casiersPleins(p)),0);
+const valeurStock=()=>S.products.reduce((a,p)=>a+casiersPleins(p)*p.buy_price_casier,0);
+const valeurVente=()=>S.products.reduce((a,p)=>a+p.stock*p.sell_price_unit,0);
+const monthOf=d=>d.slice(0,7);
+const sumTx=(kind,pred=()=>true)=>S.transactions.filter(t=>t.kind===kind&&pred(t)).reduce((a,t)=>a+ +t.amount,0);
+
+/* ============ VUES ============ */
+const NAV=[['dashboard','Tableau de bord'],['stock','Stock'],['casiers','Casiers'],['compta','Compta'],['reglages','Réglages']];
+function render(){
+  $('#mode').textContent=useSB?'● Supabase':'Mode local (démo)';$('#mode').className='badge'+(useSB?' on':'');
+  $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${view===k?'act':''}" data-v="${k}">${l}</button>`).join('');
+  $('#nav').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
+  $('#app').innerHTML=({dashboard:vDash,stock:vStock,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
+  bind();
+}
+function casierBreakdown(){
+  const T=+S.settings.casiers_total,pl=totalPleins(),v=+S.settings.vides,f=+S.settings.fournisseur,pe=+S.settings.perdus;
+  return {T,pl,v,f,pe,libre:T-pl-v-f-pe};
+}
+function vDash(){
+  const c=casierBreakdown(),m=monthOf(today());
+  const rec=sumTx('recette',t=>monthOf(t.date)===m),dep=sumTx('depense',t=>monthOf(t.date)===m);
+  const low=S.products.filter(p=>casiersPleins(p)<p.min_casiers);
+  const pct=n=>c.T?Math.max(0,n)/c.T*100:0;
+  return `${c.libre<0?`<div class="warn">⚠️ Les casiers comptés (${c.T-c.libre}) dépassent ton total (${c.T}). Vérifie l’onglet Casiers.</div>`:''}
+  <div class="grid">
+    <div class="card"><div class="k">Casiers (total)</div><div class="v acc">${c.T}</div><div class="sub">${c.pl} pleins · ${c.v} vides</div></div>
+    <div class="card"><div class="k">Valeur stock (achat)</div><div class="v">${eur(valeurStock())}</div><div class="sub">Vente potentielle ${eur(valeurVente())}</div></div>
+    <div class="card"><div class="k">Recettes du mois</div><div class="v ok">${eur(rec)}</div></div>
+    <div class="card"><div class="k">Dépenses du mois</div><div class="v bad">${eur(dep)}</div></div>
+    <div class="card"><div class="k">Résultat du mois</div><div class="v ${rec-dep>=0?'ok':'bad'}">${eur(rec-dep)}</div></div>
+  </div>
+  <div class="card"><h2>Répartition des ${c.T} casiers</h2>
+    <div class="bar"><i style="width:${pct(c.pl)}%;background:var(--ok)"></i><i style="width:${pct(c.v)}%;background:var(--acc)"></i><i style="width:${pct(c.f)}%;background:var(--blue)"></i><i style="width:${pct(c.pe)}%;background:var(--bad)"></i></div>
+    <div class="leg"><span><b style="background:var(--ok)"></b>Pleins ${c.pl}</span><span><b style="background:var(--acc)"></b>Vides au bar ${c.v}</span><span><b style="background:var(--blue)"></b>Chez fournisseur ${c.f}</span><span><b style="background:var(--bad)"></b>Perdus ${c.pe}</span><span><b style="background:var(--line)"></b>Non localisés ${Math.max(0,c.libre)}</span></div></div>
+  <h2>⚠️ Alertes stock bas</h2>
+  <div class="card">${low.length?`<table>${low.map(p=>`<tr><td>${esc(p.name)}</td><td class="r low">${casiersPleins(p).toFixed(1)} casiers</td><td class="r sub">seuil ${p.min_casiers}</td></tr>`).join('')}</table>`:'<span class="sub">Tout est OK ✅</span>'}</div>`;
+}
+function vStock(){
+  return `<div class="row sp"><h2>Produits</h2><button class="b" id="addP">+ Produit</button></div>
+  <div class="card tw"><table><tr><th>Produit</th><th>Cat.</th><th class="r">Stock (unités)</th><th class="r">Casiers</th><th class="r">Achat/casier</th><th class="r">Vente/unité</th><th class="r">Marge/casier</th><th></th></tr>
+  ${S.products.map(p=>{const marge=p.sell_price_unit*p.units_per_casier-p.buy_price_casier;return `<tr><td>${esc(p.name)}</td><td><span class="tag">${esc(p.category)}</span></td><td class="r">${p.stock}</td>
+  <td class="r ${casiersPleins(p)<p.min_casiers?'low':''}">${casiersPleins(p).toFixed(1)}</td><td class="r">${eur(p.buy_price_casier)}</td><td class="r">${eur(p.sell_price_unit)}</td><td class="r">${eur(marge)}</td>
+  <td class="r"><button class="g sm" data-mv="${p.id}">± Mouvement</button> <button class="g sm" data-edit="${p.id}">✎</button> <button class="d" data-delp="${p.id}">✕</button></td></tr>`}).join('')||'<tr><td colspan=8 class="sub">Aucun produit</td></tr>'}</table></div>
+  <div id="modal"></div>
+  <h2>Derniers mouvements</h2>
+  <div class="card tw"><table><tr><th>Date</th><th>Produit</th><th>Type</th><th class="r">Qté (unités)</th><th>Note</th></tr>
+  ${S.movements.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,30).map(m=>`<tr><td>${m.date}</td><td>${esc(m.product_name)}</td><td><span class="tag ${m.qty>0?'in':'out'}">${m.type}</span></td><td class="r">${m.qty>0?'+':''}${m.qty}</td><td class="sub">${esc(m.note)}</td></tr>`).join('')||'<tr><td colspan=5 class="sub">Aucun mouvement</td></tr>'}</table></div>`;
+}
+function vCasiers(){
+  const c=casierBreakdown(),s=S.settings;
+  const ctr=(f,l,val,hint)=>`<div class="card"><div class="k">${l}</div><div class="ctr"><button class="g sm" data-c="${f}" data-d="-1">−</button><span>${val}</span><button class="g sm" data-c="${f}" data-d="1">+</button><button class="g sm" data-c="${f}" data-d="10">+10</button></div><div class="sub" style="margin-top:6px">${hint}</div></div>`;
+  return `<h2>Parc de casiers : ${c.T}</h2>
+  <div class="cas">
+    <div class="card"><div class="k">Pleins (calculé)</div><div class="v" style="color:var(--ok)">${c.pl}</div><div class="sub">d’après le stock produits</div></div>
+    ${ctr('vides','Vides au bar',c.v,'à rendre au fournisseur')}
+    ${ctr('fournisseur','Chez le fournisseur',c.f,'rendus / en consigne')}
+    ${ctr('perdus','Perdus / cassés',c.pe,'à racheter')}
+    <div class="card"><div class="k">Non localisés</div><div class="v ${c.libre<0?'bad':'acc'}">${c.libre}</div><div class="sub">total − pleins − vides − fournisseur − perdus</div></div>
+  </div>
+  <h2>Consigne</h2><div class="card"><div class="row">Valeur de consigne par casier : <input id="consigne" type="number" step="0.5" value="${s.consigne}" style="width:100px"> € <span class="sub">→ capital immobilisé : ${eur(c.T*s.consigne)}</span></div></div>
+  <h2>Historique</h2><div class="card tw"><table>${S.casier_log.slice(0,25).map(l=>`<tr><td>${l.date}</td><td>${l.field}</td><td class="r">${l.delta>0?'+':''}${l.delta}</td><td class="sub">${esc(l.note)}</td></tr>`).join('')||'<tr><td class="sub">Rien pour l’instant</td></tr>'}</table></div>`;
+}
+function vCompta(){
+  const months=[...new Set(S.transactions.map(t=>monthOf(t.date)))].sort().reverse();
+  const cats={};S.transactions.filter(t=>t.kind==='depense'&&monthOf(t.date)===monthOf(today())).forEach(t=>cats[t.category]=(cats[t.category]||0)+ +t.amount);
+  return `<h2>Nouvelle opération</h2><form id="txf" class="card"><div class="form">
+    <label>Date<input type="date" name="date" value="${today()}" required></label>
+    <label>Type<select name="kind"><option value="recette">Recette</option><option value="depense">Dépense</option></select></label>
+    <label>Catégorie<input name="category" list="cats" placeholder="Ventes, Achats, Loyer…" required><datalist id="cats"><option>Ventes<option>Achats stock<option>Loyer<option>Salaires<option>Électricité<option>Matériel<option>Autre</datalist></label>
+    <label>Libellé<input name="label"></label>
+    <label>Montant (€)<input type="number" step="0.01" name="amount" required></label>
+  </div><button class="b">Ajouter</button></form>
+  <h2>Bilan par mois</h2><div class="card tw"><table><tr><th>Mois</th><th class="r">Recettes</th><th class="r">Dépenses</th><th class="r">Résultat</th></tr>
+  ${months.map(m=>{const r=sumTx('recette',t=>monthOf(t.date)===m),d=sumTx('depense',t=>monthOf(t.date)===m);return `<tr><td>${m}</td><td class="r">${eur(r)}</td><td class="r">${eur(d)}</td><td class="r ${r-d>=0?'':'low'}">${eur(r-d)}</td></tr>`}).join('')||'<tr><td colspan=4 class="sub">Aucune opération</td></tr>'}</table></div>
+  <h2>Opérations</h2><div class="card tw"><table><tr><th>Date</th><th>Catégorie</th><th>Libellé</th><th class="r">Montant</th><th></th></tr>
+  ${S.transactions.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,60).map(t=>`<tr><td>${t.date}</td><td><span class="tag">${esc(t.category)}</span></td><td>${esc(t.label)}</td><td class="r" style="color:var(--${t.kind==='recette'?'ok':'bad'})">${t.kind==='recette'?'+':'−'}${eur(t.amount)}</td><td class="r"><button class="d" data-delt="${t.id}">✕</button></td></tr>`).join('')||'<tr><td colspan=5 class="sub">Rien</td></tr>'}</table></div>`;
+}
+function vReglages(){
+  return `<h2>Paramètres</h2><div class="card"><label>Nombre total de casiers<input id="ctot" type="number" value="${S.settings.casiers_total}"></label><button class="b" id="saveT">Enregistrer</button></div>
+  <h2>Base de données</h2><div class="card"><p class="sub">Actuellement : <b>${useSB?'Supabase':'stockage local du navigateur (faux backend)'}</b>.<br>Pour passer sur Supabase : exécute <code>supabase-schema.sql</code> dans ton projet, puis colle l’URL et la clé <i>anon/publishable</i>.</p>
+  <label>Supabase URL<input id="sbu" placeholder="https://xxxx.supabase.co" value="${esc(cfg.url||'')}"></label>
+  <label>Clé anon / publishable<input id="sbk" value="${esc(cfg.key||'')}"></label>
+  <div class="row"><button class="b" id="sbsave">Connecter</button>${useSB?'<button class="g btn" id="sboff">Revenir en local</button>':''}</div></div>
+  <h2>Export</h2><div class="card row"><button class="g btn" id="expj">Sauvegarde JSON</button><button class="g btn" id="expc">Transactions CSV</button></div>
+  ${useSB?'':`<h2>Zone dangereuse</h2><div class="card"><button class="d" id="reset">Tout effacer (mode local)</button></div>`}`;
+}
+
+/* ============ ACTIONS ============ */
+function modal(html){$('#modal').innerHTML=`<div class="card" style="margin-top:12px;border-color:var(--acc)">${html}</div>`;$('#modal').scrollIntoView({behavior:'smooth'})}
+function prodForm(p={}){
+  modal(`<form id="pf"><div class="form">
+  <label>Nom<input name="name" value="${esc(p.name||'')}" required></label>
+  <label>Catégorie<select name="category">${['Bière','Soft','Vin','Spiritueux','Autre'].map(c=>`<option ${p.category===c?'selected':''}>${c}</option>`).join('')}</select></label>
+  <label>Unités / casier<input type="number" name="units_per_casier" value="${p.units_per_casier||24}" required></label>
+  <label>Prix achat / casier (€)<input type="number" step="0.01" name="buy_price_casier" value="${p.buy_price_casier??''}" required></label>
+  <label>Prix vente / unité (€)<input type="number" step="0.01" name="sell_price_unit" value="${p.sell_price_unit??''}" required></label>
+  <label>Seuil alerte (casiers)<input type="number" step="0.5" name="min_casiers" value="${p.min_casiers??2}"></label>
+  ${p.id?'':`<label>Stock initial (unités)<input type="number" name="stock" value="0"></label>`}
+  </div><button class="b">Enregistrer</button> <button type="button" class="g btn" onclick="$('#modal').innerHTML=''">Annuler</button></form>`);
+  $('#pf').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
+    for(const k of ['units_per_casier','buy_price_casier','sell_price_unit','min_casiers','stock'])if(k in f)f[k]=+f[k];
+    if(p.id){Object.assign(p,f);await db.update('products',p.id,f)}else{const n={id:uid(),stock:0,...f};S.products.push(n);await db.insert('products',n)}
+    render();toast('Produit enregistré')};
+}
+function mvForm(p){
+  modal(`<form id="mf"><b>${esc(p.name)}</b> — stock : ${p.stock} unités (${casiersPleins(p).toFixed(1)} casiers)<div class="form" style="margin-top:10px">
+  <label>Type<select name="type"><option value="entree">Entrée (achat)</option><option value="vente">Sortie (vente)</option><option value="perte">Perte / casse</option><option value="inventaire">Inventaire (fixer le stock)</option></select></label>
+  <label>Quantité<input type="number" name="qty" min="0" required></label>
+  <label>En<select name="unit"><option value="casier">casiers</option><option value="unite">unités</option></select></label>
+  <label>Date<input type="date" name="date" value="${today()}"></label>
+  <label>Note<input name="note"></label></div>
+  <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="compta" checked style="width:auto;margin:0"> Créer l’écriture compta (achat = dépense, vente = recette)</label>
+  <button class="b">Valider</button> <button type="button" class="g btn" onclick="$('#modal').innerHTML=''">Annuler</button></form>`);
+  $('#mf').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
+    let units=Math.round(+f.qty*(f.unit==='casier'?p.units_per_casier:1));let delta=f.type==='entree'?units:f.type==='inventaire'?units-p.stock:-units;
+    if(p.stock+delta<0&&!confirm('Le stock deviendrait négatif. Continuer ?'))return;
+    p.stock+=delta;await db.update('products',p.id,{stock:p.stock});
+    const m={id:uid(),date:f.date,product_id:p.id,product_name:p.name,type:f.type,qty:delta,note:f.note};S.movements.push(m);await db.insert('movements',m);
+    if(f.compta&&f.type==='entree'){await addTx({date:f.date,kind:'depense',category:'Achats stock',label:`${p.name} x${units/p.units_per_casier} casiers`,amount:+(units/p.units_per_casier*p.buy_price_casier).toFixed(2)})}
+    if(f.compta&&f.type==='vente'){await addTx({date:f.date,kind:'recette',category:'Ventes',label:`${p.name} x${units}`,amount:+(units*p.sell_price_unit).toFixed(2)})}
+    render();toast('Mouvement enregistré')};
+}
+async function addTx(t){const r={id:uid(),...t};S.transactions.push(r);await db.insert('transactions',r)}
+function bind(){
+  const q=s=>document.querySelectorAll(s);
+  $('#addP')&&($('#addP').onclick=()=>prodForm());
+  q('[data-edit]').forEach(b=>b.onclick=()=>prodForm(S.products.find(p=>p.id===b.dataset.edit)));
+  q('[data-mv]').forEach(b=>b.onclick=()=>mvForm(S.products.find(p=>p.id===b.dataset.mv)));
+  q('[data-delp]').forEach(b=>b.onclick=async()=>{if(!confirm('Supprimer ce produit ?'))return;await db.remove('products',b.dataset.delp);S.products=S.products.filter(p=>p.id!==b.dataset.delp);render()});
+  q('[data-delt]').forEach(b=>b.onclick=async()=>{await db.remove('transactions',b.dataset.delt);S.transactions=S.transactions.filter(t=>t.id!==b.dataset.delt);render()});
+  q('[data-c]').forEach(b=>b.onclick=async()=>{const f=b.dataset.c,d=+b.dataset.d,n=Math.max(0,(+S.settings[f]||0)+d);await logCasier(f,n-S.settings[f],'');await setSetting(f,n);render()});
+  $('#consigne')&&($('#consigne').onchange=async e=>{await setSetting('consigne',+e.target.value);render()});
+  $('#txf')&&($('#txf').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));f.amount=+f.amount;await addTx(f);render();toast('Ajouté')});
+  $('#saveT')&&($('#saveT').onclick=async()=>{const n=+$('#ctot').value,o=+S.settings.casiers_total;await logCasier('total',n-o,'Changement du total');await setSetting('casiers_total',n);toast('Enregistré');render()});
+  $('#sbsave')&&($('#sbsave').onclick=()=>{const url=$('#sbu').value.trim(),key=$('#sbk').value.trim();if(!url||!key)return alert('URL et clé requises');localStorage.setItem('bdv_cfg',JSON.stringify({url,key}));location.reload()});
+  $('#sboff')&&($('#sboff').onclick=()=>{localStorage.removeItem('bdv_cfg');location.reload()});
+  $('#reset')&&($('#reset').onclick=()=>{if(confirm('Effacer toutes les données locales ?')){Object.keys(localStorage).filter(k=>k.startsWith('bdv_')&&k!=='bdv_cfg').forEach(k=>localStorage.removeItem(k));location.reload()}});
+  const dl=(name,txt,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type}));a.download=name;a.click()};
+  $('#expj')&&($('#expj').onclick=()=>dl('bdv-sauvegarde.json',JSON.stringify(S,null,2),'application/json'));
+  $('#expc')&&($('#expc').onclick=()=>dl('transactions.csv',['date;type;categorie;libelle;montant',...S.transactions.map(t=>[t.date,t.kind,t.category,t.label,t.amount].join(';'))].join('\n'),'text/csv'));
+}
+load();
+</script>
+</body>
+</html>

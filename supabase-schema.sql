@@ -1,0 +1,53 @@
+-- Bar des Voyageur — schéma Supabase (à coller dans SQL Editor)
+create table if not exists products (
+  id text primary key,
+  name text not null,
+  category text default 'Bière',
+  units_per_casier int not null default 24,
+  buy_price_casier numeric not null default 0,
+  sell_price_unit numeric not null default 0,
+  stock int not null default 0,          -- en unités (bouteilles/canettes)
+  min_casiers numeric not null default 2,
+  created_at timestamptz default now()
+);
+create table if not exists movements (
+  id text primary key,
+  date date not null,
+  product_id text,
+  product_name text,
+  type text not null,                    -- entree | vente | perte | ajustement
+  qty int not null,                      -- delta en unités (+/-)
+  note text,
+  created_at timestamptz default now()
+);
+create table if not exists transactions (
+  id text primary key,
+  date date not null,
+  kind text not null,                    -- recette | depense
+  category text,
+  label text,
+  amount numeric not null,
+  created_at timestamptz default now()
+);
+create table if not exists casier_log (
+  id text primary key,
+  date date not null,
+  field text not null,                   -- vides | fournisseur | perdus | total
+  delta int not null,
+  note text,
+  created_at timestamptz default now()
+);
+create table if not exists settings (
+  key text primary key,
+  value jsonb
+);
+
+-- ⚠️ Accès ouvert à la clé anon (outil interne, sans login).
+-- Ajoutez Supabase Auth + des policies plus strictes avant la prod.
+do $$ declare t text; begin
+  foreach t in array array['products','movements','transactions','casier_log','settings'] loop
+    execute format('alter table %I enable row level security', t);
+    execute format('drop policy if exists "open_%s" on %I', t, t);
+    execute format('create policy "open_%s" on %I for all using (true) with check (true)', t, t);
+  end loop;
+end $$;

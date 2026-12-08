@@ -175,8 +175,8 @@ const sb={
     const r=await fetch(cfg.url.replace(/\/$/,'')+'/rest/v1/'+path,{...opt,headers:{apikey:cfg.key,Authorization:'Bearer '+cfg.key,'Content-Type':'application/json',Prefer:'return=representation,resolution=merge-duplicates',...(opt.headers||{})}});
     if(!r.ok)throw new Error(await r.text());const t=await r.text();return t?JSON.parse(t):null},
   async list(t){
-    const col={orders:'date',movements:'date',transactions:'date',activity_log:'at'}[t];
-    const cx=new Date();cx.setUTCDate(cx.getUTCDate()-400);const cut=cx.toISOString().slice(0,10);
+    const col={orders:'date',activity_log:'at'}[t],days={orders:800,activity_log:120}[t]||0;
+    const cx=new Date();cx.setUTCDate(cx.getUTCDate()-days);const cut=cx.toISOString().slice(0,10);
     const order=t==='settings'?'key':'id',out=[];
     for(let page=0;page<200;page++){
       const rows=await this._f(`${t}?select=*${col?`&${col}=gte.${cut}`:''}&order=${order}.asc&limit=1000&offset=${page*1000}`);
@@ -398,7 +398,7 @@ function render(){
   $('#morebox').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
   $('#nav').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
   const title=(NAV.find(x=>x[0]===view)||[,''])[1];
-  $('#app').innerHTML=`<div class="printhead">Bar des Voyageurs, Nkolmesseng — ${title} — imprimé le ${today()}</div>${view==='reglages'||view==='caisse'?'':'<div class="noprint" style="text-align:right;margin:-6px 0 10px"><button class="g btn sm" data-print type="button">Imprimer cette page</button></div>'}`+({dashboard:vDash,caisse:vCaisse,notes:vNotes,sorties:vSorties,rapports:vRapports,cloture:vCloture,equipe:vEquipe,stock:vStock,inventaire:vInventaire,ventes:vVentes,dettes:vDettes,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
+  $('#app').innerHTML=`<div class="printhead">Bar des Voyageurs, Nkolmesseng — ${title} — imprimé le ${today()}</div>${view==='reglages'||view==='caisse'?'':'<div class="noprint" style="text-align:right;margin:-6px 0 10px"><button class="g btn sm" data-print type="button">Imprimer cette page</button></div>'}`+({dashboard:vDash,caisse:vCaisse,notes:vNotes,sorties:vSorties,rapports:vRapports,cloture:vCloture,equipe:vEquipe,stock:vStock,inventaire:vInventaire,controle:vControle,ventes:vVentes,dettes:vDettes,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
   bind();
 }
 function casierBreakdown(sup='OMB'){
@@ -500,6 +500,42 @@ function vInventaire(){
   <form id="invf">${groups.map(([k,L])=>`<h2 style="font-size:1.05rem">${esc(SUPPLIERS[k])}</h2><div class="card tw"><table><tr><th>Produit</th><th class="r">Avant</th><th class="r" style="width:96px">Casiers</th><th class="r" style="width:96px">Bouteilles</th></tr>${L.map(p=>{const u=+p.units_per_casier||12;return `<tr><td>${esc(p.name)}<div class="sub">${u} par casier</div></td><td class="r sub">${stockFmt(p)}</td><td class="r"><input type="number" min="0" inputmode="numeric" name="c_${p.id}" data-u="${u}" data-s="${p.stock}" value="${Math.floor(p.stock/u)}" style="width:80px;text-align:right" aria-label="Casiers de ${esc(p.name)}"></td><td class="r"><input type="number" min="0" inputmode="numeric" name="b_${p.id}" value="${p.stock%u}" style="width:80px;text-align:right" aria-label="Bouteilles en plus de ${esc(p.name)}"></td></tr>`}).join('')}</table></div>`).join('')}
   <div class="row noprint" style="margin-top:14px"><button class="b">Enregistrer l’inventaire</button><span class="sub">Un mouvement « inventaire » est créé pour chaque produit modifié.</span></div></form>`;
 }
+
+function auditNumbers(){
+  const sum=(a,f)=>a.reduce((x,i)=>x+(+f(i)||0),0),tx=S.transactions,inv=S.invoices;
+  const liquide=sum(inv,i=>i.liquide_ttc),frais=sum(inv,i=>i.frais),net=sum(inv,i=>i.net);
+  const achats=sum(tx.filter(t=>t.category==='Achats stock'),t=>t.amount),fraisTx=sum(tx.filter(t=>/enl[eè]vement/i.test(t.category)),t=>t.amount);
+  const consigneTx=sum(tx.filter(t=>t.category==='Consigne casiers'),t=>t.kind==='recette'?t.amount:-t.amount);
+  const missing=[],adjust=[];
+  inv.forEach(i=>{const lab='Facture '+i.number;
+    if(!tx.some(t=>t.label===lab&&t.category==='Achats stock'))missing.push({i,cat:'Achats stock',amount:+i.liquide_ttc});
+    if(!tx.some(t=>t.label===lab&&/enl[eè]vement/i.test(t.category)))missing.push({i,cat:"Frais d'enlèvement",amount:+i.frais});
+    const d=(+i.net)-((+i.liquide_ttc)+(+i.frais));if(d&&!tx.some(t=>t.label===lab&&t.category==='Consigne casiers'))adjust.push({i,d})});
+  const mv={};S.movements.forEach(m=>{mv[m.product_id]=(mv[m.product_id]||0)+m.qty});
+  const stockBad=S.products.map(p=>({p,calc:mv[p.id]||0,diff:p.stock-(mv[p.id]||0)})).filter(x=>x.diff!==0);
+  const first=inv.length?inv.map(i=>i.date).sort()[0]:'',firstTx=tx.length?tx.map(t=>t.date).sort()[0]:'';
+  return {liquide,frais,net,achats,fraisTx,consigneTx,missing,adjust,stockBad,first,firstTx,nbInv:inv.length};
+}
+function vControle(){
+  const a=auditNumbers(),ok=(c)=>c?'<span class="tag in">cohérent</span>':'<span class="tag out">à corriger</span>';
+  const dAch=a.achats-a.liquide,dFr=a.fraisTx-a.frais,dNet=(a.achats+a.fraisTx-a.consigneTx)-a.net;
+  return `<div class="row sp"><h2>Contrôle des chiffres</h2><button class="g btn noprint" type="button" id="ctlback">Retour aux réglages</button></div>
+  <p class="sub">Compare tes factures, ta compta et ton stock. Chaque écart est expliqué et peut se corriger en un bouton.</p>
+  <h2 style="font-size:1.05rem">Achats : factures contre compta</h2>
+  <div class="card tw"><table>
+   <tr><th></th><th class="r">Factures (${a.nbInv})</th><th class="r">Compta</th><th class="r">Écart</th><th></th></tr>
+   <tr><td>Liquide (achats de boissons)</td><td class="r">${eur(a.liquide)}</td><td class="r">${eur(a.achats)}</td><td class="r ${dAch?'low':''}">${eur(dAch)}</td><td class="r">${ok(!dAch)}</td></tr>
+   <tr><td>Frais d’enlèvement</td><td class="r">${eur(a.frais)}</td><td class="r">${eur(a.fraisTx)}</td><td class="r ${dFr?'low':''}">${eur(dFr)}</td><td class="r">${ok(!dFr)}</td></tr>
+   <tr><td><b>Total payé</b> (net à payer)</td><td class="r"><b>${eur(a.net)}</b></td><td class="r"><b>${eur(a.achats+a.fraisTx-a.consigneTx)}</b></td><td class="r ${dNet?'low':''}">${eur(dNet)}</td><td class="r">${ok(!dNet)}</td></tr></table></div>
+  ${a.adjust.length?`<div class="warn">${a.adjust.length} facture${a.adjust.length>1?'s':''} où le net payé diffère du liquide plus l’enlèvement (casiers rendus en trop, consigne rendue) : ${a.adjust.map(x=>esc(x.i.number.replace('DV-',''))+' ('+eur(x.d)+')').join(', ')}.</div>`:''}
+  ${a.missing.length?`<div class="warn">${a.missing.length} écriture${a.missing.length>1?'s':''} de compta manquante${a.missing.length>1?'s':''} pour des factures.</div>`:''}
+  <p class="sub">Les écritures de compta commencent le ${a.firstTx||'—'} et les factures le ${a.first||'—'}.</p>
+  ${(a.adjust.length||a.missing.length)?'<button class="b noprint" type="button" id="fixCompta">Corriger la compta</button>':''}
+  <h2>Stock : produits contre mouvements</h2>
+  <p class="sub">Le stock d’un produit doit être égal à la somme de ses entrées, sorties et inventaires.</p>
+  <div class="card tw"><table><tr><th>Produit</th><th class="r">Stock affiché</th><th class="r">Selon les mouvements</th><th class="r">Écart</th></tr>${a.stockBad.map(x=>`<tr><td>${esc(x.p.name)}</td><td class="r">${x.p.stock}</td><td class="r">${x.calc}</td><td class="r low">${x.diff>0?'+':''}${x.diff}</td></tr>`).join('')||'<tr><td colspan=4 class="sub">Tous les stocks correspondent aux mouvements.</td></tr>'}</table></div>
+  ${a.stockBad.length?'<p class="sub">Attention : les entrées viennent des factures, qui comptent tout ce qui a été acheté, pas ce qui reste. Après avoir aligné le stock, fais un inventaire pour mettre les vraies quantités.</p><button class="b noprint" type="button" id="fixStock">Aligner le stock sur les mouvements</button>':''}`;
+}
 function vStock(){
   return `<div class="row sp"><h2>Produits</h2><div class="row"><button class="g btn" id="invBtn" type="button">Faire l’inventaire</button><button class="b" id="addP">+ Produit</button></div></div>
   <div class="card tw"><table><tr><th>Produit</th><th class="hm">Catégorie</th><th class="r">En stock</th><th class="r">Achat du casier</th><th class="r hm">Coût bouteille</th><th class="r">Vente bouteille</th><th class="r hm">Marge du casier</th><th></th></tr>
@@ -558,6 +594,7 @@ function vCompta(){
 function vReglages(){
   return `<h2>Parc de casiers</h2><div class="card"><p>Le parc se règle dans l’onglet Casiers : ${parc().OMB} casiers OMB'S sur ${parcTotal()} au total.</p></div>
   <h2>Base de données</h2><div class="card"><p>Les données sont enregistrées sur Supabase : tous les téléphones voient les mêmes chiffres.</p><p class="sub">Projet connecté : ${esc((cfg.url||'').replace('https://',''))}</p></div>
+  <h2>Contrôle des chiffres</h2><div class="card"><p class="sub">Vérifie que les factures, la compta et le stock se correspondent.</p><button class="b" id="ctlBtn" type="button">Ouvrir le contrôle</button></div>
   <h2>Import des factures</h2><div class="card"><p class="sub">Les factures sont des entrées : des casiers pleins reçus, échangés contre des vides. L’import crée les produits (par code) et les dépenses « Achats stock » et « Frais d’enlèvement ». Le stock se règle ensuite par l’inventaire.</p><button class="b" id="impOMB2">Importer les factures OMB'S</button></div>
   <h2>Carte des prix</h2><div class="card"><p class="sub">Applique les noms et prix de vente de la carte du bar (33 Export 750, Heineken 1 000, Isenbeck 900, Manyan 600, TOP 500…) aux produits reconnus par leur code.</p><button class="b" id="applyPrix">Appliquer la carte des prix</button></div>
   <h2>Export</h2><div class="card row"><button class="g btn" id="expj">Sauvegarde JSON</button><button class="g btn" id="expc">Transactions CSV</button></div>`;
@@ -639,6 +676,13 @@ function bind(){
   document.querySelectorAll('[data-payall]').forEach(b=>b.onclick=async()=>{const n=b.dataset.payall;const L=S.debts.filter(d=>d.name===n&&!d.paid&&+d.amount>0);if(!L.length)return alert('Aucune dette avec un montant pour '+n);const tot=L.reduce((a,d)=>a+ +d.amount,0);if(!confirm(n+' a payé '+eur(tot)+' ?'))return;for(const d of L){Object.assign(d,{paid:true,paid_date:today()});await db.update('debts',d.id,{paid:true,paid_date:today()})}render();toast(n+' est à jour')});
   document.querySelectorAll('[data-edit-debt]').forEach(b=>b.onclick=async()=>{const d=S.debts.find(x=>x.id===b.dataset.editDebt);const a=prompt('Montant (FCFA) pour '+d.name,d.amount);if(a===null)return;const l=prompt('Ce qu’il a pris',d.label||'');if(l===null)return;Object.assign(d,{amount:Math.round(+a)||0,label:l});await db.update('debts',d.id,{amount:d.amount,label:l});render()});
   document.querySelectorAll('[data-del-debt]').forEach(b=>b.onclick=async()=>{if(!confirm('Supprimer cette ligne ?'))return;await db.remove('debts',b.dataset.delDebt);S.debts=S.debts.filter(x=>x.id!==b.dataset.delDebt);render()});
+  $('#ctlBtn')&&($('#ctlBtn').onclick=()=>{view='controle';render()});
+  $('#ctlback')&&($('#ctlback').onclick=()=>{view='reglages';render()});
+  $('#fixCompta')&&($('#fixCompta').onclick=async()=>{const a=auditNumbers();const rows=[];
+    a.missing.forEach(m=>rows.push({id:uid(),date:m.i.date,kind:'depense',category:m.cat,label:'Facture '+m.i.number,amount:m.amount}));
+    a.adjust.forEach(x=>rows.push({id:uid(),date:x.i.date,kind:'depense',category:'Consigne casiers',label:'Facture '+x.i.number,amount:x.d}));
+    await bulk('transactions',rows);S.transactions.push(...rows);if(S.user)logAct('contrôle compta',rows.length+' écriture(s) ajoutée(s)');render();toast(rows.length+' écriture(s) ajoutée(s)')});
+  $('#fixStock')&&($('#fixStock').onclick=async()=>{if(!confirm('Remplacer le stock de chaque produit par la somme de ses mouvements ?'))return;const a=auditNumbers();for(const x of a.stockBad){x.p.stock=x.calc;await db.update('products',x.p.id,{stock:x.calc})}if(S.user)logAct('stock aligné',a.stockBad.length+' produit(s)');render();toast('Stock aligné sur les mouvements')});
   $('#invBtn')&&($('#invBtn').onclick=()=>{view='inventaire';render()});
   $('#invback')&&($('#invback').onclick=()=>{view='stock';render()});
   $('#invf')&&($('#invf').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));let n=0;const moves=[];

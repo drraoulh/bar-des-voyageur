@@ -4,7 +4,7 @@
 
 const ROLES = { patron: 'Patron', caissier: 'Caissier', serveur: 'Serveur' };
 const ACCESS = {
-  patron: ['caisse', 'notes', 'dashboard', 'stock', 'inventaire', 'ventes', 'sorties', 'rapports', 'cloture', 'dettes', 'casiers', 'factures', 'compta', 'equipe', 'reglages'],
+  patron: ['caisse', 'notes', 'dashboard', 'stock', 'inventaire', 'ventes', 'sorties', 'rapports', 'cloture', 'dettes', 'casiers', 'factures', 'compta', 'equipe', 'reglages', 'controle'],
   caissier: ['caisse', 'notes', 'dashboard', 'ventes', 'sorties', 'cloture', 'dettes', 'casiers'],
   serveur: ['caisse', 'notes']
 };

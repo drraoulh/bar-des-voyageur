@@ -49,7 +49,8 @@ h2{font-size:16px;margin:20px 0 10px}h2:first-child{margin-top:0}
 /* ============ COUCHE DONNÉES : mock local OU Supabase ============ */
 const TABLES=['products','movements','transactions','casier_log','invoices','settings'];
 const cfg=JSON.parse(localStorage.getItem('bdv_cfg')||'{}'); // {url,key}
-const useSB=!!(cfg.url&&cfg.key);
+const useMongo=cfg.type==='mongo'&&!!(cfg.url&&cfg.token);
+const useSB=!useMongo&&!!(cfg.url&&cfg.key);
 const uid=()=>crypto.randomUUID();
 const mock={
   _g(t){return JSON.parse(localStorage.getItem('bdv_'+t)||'[]')},_s(t,d){localStorage.setItem('bdv_'+t,JSON.stringify(d))},
@@ -69,7 +70,17 @@ const sb={
   upsert(t,r){return this._f(t,{method:'POST',body:JSON.stringify(r)})},
   remove(t,id,pk='id'){return this._f(`${t}?${pk}=eq.${encodeURIComponent(id)}`,{method:'DELETE'})}
 };
-const db=useSB?sb:mock;
+const mongo={
+  async _f(body){
+    const r=await fetch(cfg.url.replace(/\/$/,'')+'/api/db',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+cfg.token},body:JSON.stringify(body)});
+    const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j},
+  list(t){return this._f({op:'list',table:t})},
+  async insert(t,r){await this._f({op:'insert',table:t,row:r});return r},
+  update(t,id,p,pk='id'){return this._f({op:'update',table:t,id,pk,patch:p})},
+  upsert(t,r,pk='id'){return this._f({op:'upsert',table:t,pk,row:r})},
+  remove(t,id,pk='id'){return this._f({op:'remove',table:t,id,pk})}
+};
+const db=useMongo?mongo:useSB?sb:mock;
 
 /* ============ ÉTAT ============ */
 let S={products:[],movements:[],transactions:[],casier_log:[],invoices:[],settings:{casiers_total:180,vides:0,fournisseur:0,perdus:0,consigne:3600}};
@@ -224,7 +235,7 @@ function vFactures(){
 /* ============ VUES ============ */
 const NAV=[['dashboard','Tableau de bord'],['stock','Stock'],['casiers','Casiers'],['factures','Factures'],['compta','Compta'],['reglages','Réglages']];
 function render(){
-  $('#mode').textContent=useSB?'● Supabase':'Mode local (démo)';$('#mode').className='badge'+(useSB?' on':'');
+  $('#mode').textContent=useMongo?'● MongoDB':useSB?'● Supabase':'Mode local (démo)';$('#mode').className='badge'+(useSB||useMongo?' on':'');
   $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${view===k?'act':''}" data-v="${k}">${l}</button>`).join('');
   $('#nav').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
   $('#app').innerHTML=({dashboard:vDash,stock:vStock,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
@@ -295,10 +306,15 @@ function vCompta(){
 }
 function vReglages(){
   return `<h2>Paramètres</h2><div class="card"><label>Nombre total de casiers<input id="ctot" type="number" value="${S.settings.casiers_total}"></label><button class="b" id="saveT">Enregistrer</button></div>
-  <h2>Base de données</h2><div class="card"><p class="sub">Actuellement : <b>${useSB?'Supabase':'stockage local du navigateur (faux backend)'}</b>.<br>Pour passer sur Supabase : exécute <code>supabase-schema.sql</code> dans ton projet, puis colle l’URL et la clé <i>anon/publishable</i>.</p>
+  <h2>Base de données</h2><div class="card"><p class="sub">Actuellement : <b>${useMongo?'MongoDB':useSB?'Supabase':'stockage local du navigateur (faux backend)'}</b>.<br>Pour passer sur Supabase : exécute <code>supabase-schema.sql</code> dans ton projet, puis colle l’URL et la clé <i>anon/publishable</i>.</p>
   <label>Supabase URL<input id="sbu" placeholder="https://xxxx.supabase.co" value="${esc(cfg.url||'')}"></label>
   <label>Clé anon / publishable<input id="sbk" value="${esc(cfg.key||'')}"></label>
-  <div class="row"><button class="b" id="sbsave">Connecter</button>${useSB?'<button class="g btn" id="sboff">Revenir en local</button>':''}</div></div>
+  <div class="row"><button class="b" id="sbsave">Connecter</button>${useSB||useMongo?'<button class="g btn" id="sboff">Revenir en local</button>':''}</div></div>
+  <h2>MongoDB</h2><div class="card"><p class="sub">Le navigateur ne parle pas directement à MongoDB : il passe par la mini-API du dossier <code>api/</code> déployée sur Vercel (voir README).</p>
+  <label>URL de l’API (ex. https://mon-bar.vercel.app)<input id="mgu" value="${esc(cfg.type==='mongo'?cfg.url:'')}"></label>
+  <label>Token (APP_TOKEN défini sur Vercel)<input id="mgt" type="password" value="${esc(cfg.token||'')}"></label>
+  <button class="b" id="mgsave">Connecter MongoDB</button></div>
+  ${useSB||useMongo?'<h2>Migration</h2><div class="card"><p class="sub">Copie les données saisies en mode local (stockage du navigateur) vers la base connectée. Les doublons sont écrasés, rien n’est supprimé.</p><button class="b" id="migrate">Envoyer les données locales vers la base</button></div>':''}
   <h2>Import des factures</h2><div class="card"><p class="sub">Crée les produits (par code), les dépenses « Achats stock » et « Frais d’enlèvement » pour chaque facture.</p><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="addStock" style="width:auto;margin:0"> Ajouter aussi les quantités au stock (sinon fais un inventaire)</label><button class="b" id="impOMB2">Importer les factures OMB'S</button></div>
   <h2>Carte des prix</h2><div class="card"><p class="sub">Applique les noms et prix de vente de la carte du bar (33 Export 750, Heineken 1 000, Isenbeck 900, Manyan 600, TOP 500…) aux produits reconnus par leur code.</p><button class="b" id="applyPrix">Appliquer la carte des prix</button></div>
   <h2>Export</h2><div class="card row"><button class="g btn" id="expj">Sauvegarde JSON</button><button class="g btn" id="expc">Transactions CSV</button></div>
@@ -356,7 +372,9 @@ function bind(){
   $('#consigne')&&($('#consigne').onchange=async e=>{await setSetting('consigne',+e.target.value);render()});
   $('#txf')&&($('#txf').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));f.amount=+f.amount;await addTx(f);render();toast('Ajouté')});
   $('#saveT')&&($('#saveT').onclick=async()=>{const n=+$('#ctot').value,o=+S.settings.casiers_total;await logCasier('total',n-o,'Changement du total');await setSetting('casiers_total',n);toast('Enregistré');render()});
-  $('#sbsave')&&($('#sbsave').onclick=()=>{const url=$('#sbu').value.trim(),key=$('#sbk').value.trim();if(!url||!key)return alert('URL et clé requises');localStorage.setItem('bdv_cfg',JSON.stringify({url,key}));location.reload()});
+  $('#sbsave')&&($('#sbsave').onclick=()=>{const url=$('#sbu').value.trim(),key=$('#sbk').value.trim();if(!url||!key)return alert('URL et clé requises');localStorage.setItem('bdv_cfg',JSON.stringify({type:'supabase',url,key}));location.reload()});
+  $('#mgsave')&&($('#mgsave').onclick=()=>{const url=$('#mgu').value.trim(),token=$('#mgt').value.trim();if(!url||!token)return alert('URL et token requis');localStorage.setItem('bdv_cfg',JSON.stringify({type:'mongo',url,token}));location.reload()});
+  $('#migrate')&&($('#migrate').onclick=async()=>{let n=0;try{for(const t of TABLES){for(const r of await mock.list(t)){await db.upsert(t,r,t==='settings'?'key':'id');n++}}}catch(e){return alert('Erreur : '+e.message)}toast(n+' enregistrement(s) envoyé(s)');await load()});
   $('#sboff')&&($('#sboff').onclick=()=>{localStorage.removeItem('bdv_cfg');location.reload()});
   $('#reset')&&($('#reset').onclick=()=>{if(confirm('Effacer toutes les données locales ?')){Object.keys(localStorage).filter(k=>k.startsWith('bdv_')&&k!=='bdv_cfg').forEach(k=>localStorage.removeItem(k));location.reload()}});
   const dl=(name,txt,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type}));a.download=name;a.click()};

@@ -111,12 +111,12 @@ BFT50C:['Beaufort ordinaire 50cl',750,'Bière'],BFL50C:['Beaufort Light 50cl',75
 ISE65C:['Isenbeck 65cl',900,'Bière'],HEI33V:['Heineken bouteille 33cl',1000,'Bière'],MNY65C:['Manyan 65cl',600,'Bière'],
 BWC50C:['Booster Whisky Cola 50cl',750,'Booster'],BGT50C:['Booster Gin Tonic 50cl',750,'Booster'],
 TPO10P:['TOP Orange',500,'Soda'],TPG10P:['TOP Grenadine',500,'Soda'],TPA10P:['TOP Ananas',500,'Soda'],TPP10P:['TOP Pamplemousse',500,'Soda'],
-WCO10P:['World Cola',600,'Soda'],VIT15P:['Vitale 1,5 L',300,'Eau',6],TGI15P:['Tangui 1,5 L',400,'Eau',6],ORG10P:['Orijin',800,'Bière']
+WCO10P:['World Cola',600,'Soda'],VIT15P:['Vitale 1,5 L',300,'Eau',6],TGI15P:['Tangui 1,5 L',400,'Eau',6],ORG10P:['Orangina',0,'Soda']
 };
 async function applyPrix(){
   let n=0;
   for(const p of S.products){const m=PRIX[p.code];if(!m)continue;
-    const patch={name:m[0],sell_price_unit:m[1],category:m[2]};
+    const patch={name:m[0],category:m[2]};if(m[1])patch.sell_price_unit=m[1];
     if(m[3]&&p.units_per_casier!==m[3]){patch.units_per_casier=m[3]}
     Object.assign(p,patch);await db.update('products',p.id,patch);n++}
   return n;

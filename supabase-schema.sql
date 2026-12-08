@@ -1,4 +1,4 @@
--- Bar des Voyageur — schéma Supabase (à coller dans SQL Editor)
+-- Bar des Voyageur — schéma Supabase (sécurisé : accès réservé au personnel connecté)
 create table if not exists products (
   id text primary key,
   code text,
@@ -17,7 +17,7 @@ create table if not exists movements (
   date date not null,
   product_id text,
   product_name text,
-  type text not null,                    -- entree | vente | perte | ajustement
+  type text not null,                    -- entree | vente | perte | inventaire
   qty int not null,                      -- delta en unités (+/-)
   note text,
   created_at timestamptz default now()
@@ -59,12 +59,34 @@ create table if not exists settings (
   value jsonb
 );
 
--- ⚠️ Accès ouvert à la clé anon (outil interne, sans login).
--- Ajoutez Supabase Auth + des policies plus strictes avant la prod.
+-- Liste du personnel autorisé. Le PREMIER compte créé devient automatiquement autorisé.
+create table if not exists staff (
+  email text primary key,
+  created_at timestamptz default now()
+);
+
+create or replace function public.is_staff() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.staff where lower(email) = lower(coalesce(auth.jwt() ->> 'email','')));
+$$;
+
+create or replace function public.bootstrap_staff() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (select 1 from public.staff) then
+    insert into public.staff(email) values (lower(new.email));
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created_staff on auth.users;
+create trigger on_auth_user_created_staff after insert on auth.users
+  for each row execute function public.bootstrap_staff();
+
 do $$ declare t text; begin
-  foreach t in array array['products','movements','transactions','casier_log','invoices','settings'] loop
+  foreach t in array array['products','movements','transactions','casier_log','invoices','settings','staff'] loop
     execute format('alter table %I enable row level security', t);
-    execute format('drop policy if exists "open_%s" on %I', t, t);
-    execute format('create policy "open_%s" on %I for all using (true) with check (true)', t, t);
+    execute format('drop policy if exists "staff_all" on %I', t);
+    execute format('create policy "staff_all" on %I for all to authenticated using (public.is_staff()) with check (public.is_staff())', t);
   end loop;
 end $$;

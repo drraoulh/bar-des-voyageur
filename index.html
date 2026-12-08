@@ -45,12 +45,18 @@ h2{font-size:16px;margin:20px 0 10px}h2:first-child{margin-top:0}
   <nav id="nav"></nav>
 </header>
 <main id="app"></main>
+<script src="config.js"></script>
 <script>
 /* ============ COUCHE DONNÉES : mock local OU Supabase ============ */
 const TABLES=['products','movements','transactions','casier_log','invoices','settings'];
-const cfg=JSON.parse(localStorage.getItem('bdv_cfg')||'{}'); // {url,key}
+const cfg=JSON.parse(localStorage.getItem('bdv_cfg')||'null')||window.BDV_DEFAULT||{}; // {type,url,key|token}
 const useMongo=cfg.type==='mongo'&&!!(cfg.url&&cfg.token);
-const useSB=!useMongo&&!!(cfg.url&&cfg.key);
+const useSB=!useMongo&&cfg.type!=='local'&&!!(cfg.url&&cfg.key);
+let session=JSON.parse(localStorage.getItem('bdv_sess')||'null');
+const saveSess=x=>{session=x;x?localStorage.setItem('bdv_sess',JSON.stringify(x)):localStorage.removeItem('bdv_sess')};
+const authCall=async(path,body)=>{const r=await fetch(cfg.url.replace(/\/$/,'')+'/auth/v1/'+path,{method:'POST',headers:{apikey:cfg.key,'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.msg||j.error_description||j.message||'Erreur '+r.status);return j};
+const toSess=j=>({access_token:j.access_token,refresh_token:j.refresh_token,email:(j.user&&j.user.email)||(session&&session.email)||''});
+async function refreshSess(){if(!session||!session.refresh_token)return false;try{const j=await authCall('token?grant_type=refresh_token',{refresh_token:session.refresh_token});saveSess(toSess(j));return true}catch(e){saveSess(null);return false}}
 const uid=()=>crypto.randomUUID();
 const mock={
   _g(t){return JSON.parse(localStorage.getItem('bdv_'+t)||'[]')},_s(t,d){localStorage.setItem('bdv_'+t,JSON.stringify(d))},
@@ -61,9 +67,10 @@ const mock={
   async remove(t,id,pk='id'){this._s(t,this._g(t).filter(x=>x[pk]!==id))}
 };
 const sb={
-  async _f(path,opt={}){
-    const r=await fetch(cfg.url.replace(/\/$/,'')+'/rest/v1/'+path,{...opt,headers:{apikey:cfg.key,Authorization:'Bearer '+cfg.key,'Content-Type':'application/json',Prefer:'return=representation,resolution=merge-duplicates',...(opt.headers||{})}});
-    if(!r.ok)throw new Error(await r.text());const t=await r.text();return t?JSON.parse(t):null},
+  async _f(path,opt={},retry=true){
+    const r=await fetch(cfg.url.replace(/\/$/,'')+'/rest/v1/'+path,{...opt,headers:{apikey:cfg.key,Authorization:'Bearer '+((session&&session.access_token)||cfg.key),'Content-Type':'application/json',Prefer:'return=representation,resolution=merge-duplicates',...(opt.headers||{})}});
+    if(r.status===401&&retry&&await refreshSess())return this._f(path,opt,false);
+    if(!r.ok){if(r.status===401)throw new Error('AUTH');throw new Error(await r.text())}const t=await r.text();return t?JSON.parse(t):null},
   list(t){return this._f(t+'?select=*&limit=10000')},
   async insert(t,r){await this._f(t,{method:'POST',body:JSON.stringify(r)});return r},
   update(t,id,p,pk='id'){return this._f(`${t}?${pk}=eq.${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify(p)})},
@@ -92,12 +99,14 @@ const $=s=>document.querySelector(s);
 function toast(m){const e=document.createElement('div');e.className='toast';e.textContent=m;document.body.append(e);setTimeout(()=>e.remove(),2500)}
 
 async function load(){
+  if(useSB&&!session){render();return}
   try{
+    if(useSB){const st=await db.list('staff');if(!st.length){S.denied=true;render();return}S.denied=false;S.staff=st}
     for(const t of TABLES){
       const rows=await db.list(t);
       if(t==='settings'){rows.forEach(r=>S.settings[r.key]=r.value)}else S[t]=rows;
     }
-  }catch(e){alert('Erreur base de données : '+e.message+'\n\nRetour au mode local.');localStorage.removeItem('bdv_cfg');location.reload();return}
+  }catch(e){if(useSB&&e.message==='AUTH'){saveSess(null);render();return}alert('Erreur base de données : '+e.message+'\n\nRetour au mode local.');localStorage.setItem('bdv_cfg',JSON.stringify({type:'local'}));location.reload();return}
   render();
 }
 async function setSetting(k,v){S.settings[k]=v;await db.upsert('settings',{key:k,value:v},'key')}
@@ -106,7 +115,9 @@ async function logCasier(field,delta,note){const r={id:uid(),date:today(),field,
 /* ============ CALCULS ============ */
 const casiersPleins=p=>p.stock/p.units_per_casier;
 const isCasier=p=>!p.pack||/^C/.test(p.pack);
-const totalPleins=()=>S.products.filter(isCasier).reduce((a,p)=>a+Math.floor(casiersPleins(p)),0);
+const totalPleins=()=>S.products.filter(isCasier).reduce((a,p)=>a+Math.ceil(casiersPleins(p)),0);
+const casiersVidesGen=(p,oldS,newS)=>isCasier(p)?Math.ceil(oldS/p.units_per_casier)-Math.ceil(newS/p.units_per_casier):0;
+async function adjVides(delta,note){if(!delta)return;const o=+S.settings.vides||0,n=Math.max(0,o+delta);if(n===o)return;await logCasier('vides',n-o,note);await setSetting('vides',n)}
 const valeurStock=()=>S.products.reduce((a,p)=>a+casiersPleins(p)*p.buy_price_casier,0);
 const valeurVente=()=>S.products.reduce((a,p)=>a+p.stock*p.sell_price_unit,0);
 const monthOf=d=>d.slice(0,7);
@@ -122,7 +133,7 @@ BFT50C:['Beaufort ordinaire 50cl',750,'Bière'],BFL50C:['Beaufort Light 50cl',75
 ISE65C:['Isenbeck 65cl',900,'Bière'],HEI33V:['Heineken bouteille 33cl',1000,'Bière'],MNY65C:['Manyan 65cl',600,'Bière'],
 BWC50C:['Booster Whisky Cola 50cl',750,'Booster'],BGT50C:['Booster Gin Tonic 50cl',750,'Booster'],
 TPO10P:['TOP Orange',500,'Soda'],TPG10P:['TOP Grenadine',500,'Soda'],TPA10P:['TOP Ananas',500,'Soda'],TPP10P:['TOP Pamplemousse',500,'Soda'],
-WCO10P:['World Cola',600,'Soda'],VIT15P:['Vitale 1,5 L',300,'Eau',6],TGI15P:['Tangui 1,5 L',400,'Eau',6],ORG10P:['Orangina',0,'Soda'],
+WCO10P:['World Cola',600,'Soda'],VIT15P:['Vitale 1,5 L',300,'Eau',6],TGI15P:['Tangui 1,5 L',400,'Eau',6],ORG10P:['Orangina',800,'Soda'],
 DJC10P:['Djino Cocktail',700,'Soda']
 };
 async function applyPrix(){
@@ -239,6 +250,8 @@ function render(){
   $('#mode').textContent=useMongo?'● MongoDB':useSB?'● Supabase':'Mode local (démo)';$('#mode').className='badge'+(useSB||useMongo?' on':'');
   $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${view===k?'act':''}" data-v="${k}">${l}</button>`).join('');
   $('#nav').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
+  if(useSB&&!session){$('#nav').innerHTML='';$('#app').innerHTML=vLogin();bindLogin();return}
+  if(useSB&&S.denied){$('#nav').innerHTML='';$('#app').innerHTML=vDenied();$('#logout2').onclick=()=>{saveSess(null);location.reload()};return}
   $('#app').innerHTML=({dashboard:vDash,stock:vStock,ventes:vVentes,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
   bind();
 }
@@ -246,6 +259,18 @@ function casierBreakdown(){
   const T=+S.settings.casiers_total,pl=totalPleins(),v=+S.settings.vides,f=+S.settings.fournisseur,pe=+S.settings.perdus;
   return {T,pl,v,f,pe,libre:T-pl-v-f-pe};
 }
+
+function vLogin(){return `<div class="card" style="max-width:380px;margin:40px auto"><h2>Connexion</h2><p class="sub">Accès réservé au personnel du bar.</p>
+  <form id="lf"><label>Email<input type="email" name="email" required autocomplete="username"></label><label>Mot de passe<input type="password" name="password" minlength="6" required autocomplete="current-password"></label>
+  <div id="lmsg" class="sub" style="margin-bottom:10px"></div><div class="row"><button class="b" name="act" value="in">Se connecter</button><button class="g btn" name="act" value="up" formnovalidate>Créer un compte</button></div></form>
+  <p class="sub" style="margin-top:12px">Le premier compte créé devient administrateur. Les suivants doivent être ajoutés dans Réglages → Personnel.</p></div>`}
+function vDenied(){return `<div class="card" style="max-width:420px;margin:40px auto"><h2>Compte non autorisé</h2><p>Connecté en tant que <b>${esc(session.email)}</b>, mais cet email n’est pas dans la liste du personnel.</p><p class="sub">Demande à l’administrateur de t’ajouter (Réglages → Personnel).</p><button class="g btn" id="logout2">Se déconnecter</button></div>`}
+function bindLogin(){
+  $('#lf').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),act=e.submitter&&e.submitter.value;const email=f.get('email').trim(),password=f.get('password');const m=$('#lmsg');m.textContent='…';
+    try{
+      if(act==='up'){const j=await authCall('signup',{email,password});if(j.access_token){saveSess(toSess(j));location.reload();return}m.textContent='Compte créé. Vérifie ta boîte mail pour confirmer, puis connecte-toi.';return}
+      const j=await authCall('token?grant_type=password',{email,password});saveSess(toSess(j));location.reload()
+    }catch(err){m.textContent=err.message;m.style.color='var(--bad)'}}}
 function vDash(){
   const c=casierBreakdown(),m=monthOf(today());
   const rec=sumTx('recette',t=>monthOf(t.date)===m),dep=sumTx('depense',t=>monthOf(t.date)===m);
@@ -334,6 +359,7 @@ function vReglages(){
   <label>Token (APP_TOKEN défini sur Vercel)<input id="mgt" type="password" value="${esc(cfg.token||'')}"></label>
   <button class="b" id="mgsave">Connecter MongoDB</button></div>
   ${useSB||useMongo?'<h2>Migration</h2><div class="card"><p class="sub">Copie les données saisies en mode local (stockage du navigateur) vers la base connectée. Les doublons sont écrasés, rien n’est supprimé.</p><button class="b" id="migrate">Envoyer les données locales vers la base</button></div>':''}
+  ${useSB?`<h2>Personnel autorisé</h2><div class="card"><p class="sub">Connecté : <b>${esc(session&&session.email)}</b> <button class="g btn sm" id="logout">Se déconnecter</button></p><table>${(S.staff||[]).map(x=>`<tr><td>${esc(x.email)}</td><td class="r"><button class="d" data-delstaff="${esc(x.email)}">✕</button></td></tr>`).join('')}</table><div class="row" style="margin-top:10px"><input id="newstaff" type="email" placeholder="email à autoriser" style="max-width:260px"><button class="b" id="addstaff">Ajouter</button></div><p class="sub">La personne crée d’abord son compte sur l’écran de connexion, puis tu l’ajoutes ici.</p></div>`:''}
   <h2>Import des factures</h2><div class="card"><p class="sub">Crée les produits (par code), les dépenses « Achats stock » et « Frais d’enlèvement » pour chaque facture.</p><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="addStock" style="width:auto;margin:0"> Ajouter aussi les quantités au stock (sinon fais un inventaire)</label><button class="b" id="impOMB2">Importer les factures OMB'S</button></div>
   <h2>Carte des prix</h2><div class="card"><p class="sub">Applique les noms et prix de vente de la carte du bar (33 Export 750, Heineken 1 000, Isenbeck 900, Manyan 600, TOP 500…) aux produits reconnus par leur code.</p><button class="b" id="applyPrix">Appliquer la carte des prix</button></div>
   <h2>Export</h2><div class="card row"><button class="g btn" id="expj">Sauvegarde JSON</button><button class="g btn" id="expc">Transactions CSV</button></div>
@@ -371,7 +397,8 @@ function mvForm(p){
   $('#mf').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
     let units=Math.round(+f.qty*(f.unit==='casier'?p.units_per_casier:1));let delta=f.type==='entree'?units:f.type==='inventaire'?units-p.stock:-units;
     if(p.stock+delta<0&&!confirm('Le stock deviendrait négatif. Continuer ?'))return;
-    p.stock+=delta;await db.update('products',p.id,{stock:p.stock});
+    const oldStock=p.stock;p.stock+=delta;await db.update('products',p.id,{stock:p.stock});
+    if(f.type!=='inventaire')await adjVides(casiersVidesGen(p,oldStock,p.stock),(f.type==='entree'?'Échange casiers : ':'Casiers vidés : ')+p.name);
     const m={id:uid(),date:f.date,product_id:p.id,product_name:p.name,type:f.type,qty:delta,note:f.note};S.movements.push(m);await db.insert('movements',m);
     if(f.compta&&f.type==='entree'){await addTx({date:f.date,kind:'depense',category:'Achats stock',label:`${p.name} x${units/p.units_per_casier} casiers`,amount:+(units/p.units_per_casier*p.buy_price_casier).toFixed(0)})}
     if(f.compta&&f.type==='vente'){await addTx({date:f.date,kind:'recette',category:'Ventes',label:`${p.name} x${units}`,amount:+(units*p.sell_price_unit).toFixed(0)})}
@@ -390,11 +417,16 @@ function bind(){
       if(!items.length)return alert('Aucune quantité saisie.');
       const neg=items.filter(([p,q])=>p.stock-q<0);
       if(neg.length&&!confirm('Stock insuffisant pour : '+neg.map(([p])=>p.name).join(', ')+'.\nContinuer quand même ?'))return;
-      for(const [p,q] of items){p.stock-=q;await db.update('products',p.id,{stock:p.stock});
+      let vides=0;
+      for(const [p,q] of items){vides+=casiersVidesGen(p,p.stock,p.stock-q);p.stock-=q;await db.update('products',p.id,{stock:p.stock});
         const m={id:uid(),date:f.date,product_id:p.id,product_name:p.name,type:'vente',qty:-q,note:'Fiche du jour'};S.movements.push(m);await db.insert('movements',m)}
+      await adjVides(vides,'Fiche ventes '+f.date);
       const gap=f.cash!==''?` (encaissé ${eur(+f.cash)}, écart ${eur(+f.cash-total)})`:'';
       await addTx({date:f.date,kind:'recette',category:'Ventes',label:'Fiche ventes '+f.date+gap,amount:total});
-      render();toast('Fiche enregistrée : '+eur(total))}}
+      render();toast('Fiche enregistrée : '+eur(total)+(vides?' · +'+vides+' casier(s) vide(s)':''))}}
+  $('#logout')&&($('#logout').onclick=()=>{saveSess(null);location.reload()});
+  $('#addstaff')&&($('#addstaff').onclick=async()=>{const em=$('#newstaff').value.trim().toLowerCase();if(!em)return;try{await db.insert('staff',{email:em});S.staff.push({email:em});render();toast('Ajouté')}catch(e){alert(e.message)}});
+  document.querySelectorAll('[data-delstaff]').forEach(b=>b.onclick=async()=>{if(S.staff.length<2)return alert('Il faut garder au moins une personne.');if(!confirm('Retirer '+b.dataset.delstaff+' ?'))return;await db.remove('staff',b.dataset.delstaff,'email');S.staff=S.staff.filter(x=>x.email!==b.dataset.delstaff);render()});
   $('#applyPrix')&&($('#applyPrix').onclick=async()=>{const n=await applyPrix();toast(n+' produit(s) mis à jour');view='stock';render()});
   $('#addP')&&($('#addP').onclick=()=>prodForm());
   q('[data-edit]').forEach(b=>b.onclick=()=>prodForm(S.products.find(p=>p.id===b.dataset.edit)));
@@ -408,7 +440,7 @@ function bind(){
   $('#sbsave')&&($('#sbsave').onclick=()=>{const url=$('#sbu').value.trim(),key=$('#sbk').value.trim();if(!url||!key)return alert('URL et clé requises');localStorage.setItem('bdv_cfg',JSON.stringify({type:'supabase',url,key}));location.reload()});
   $('#mgsave')&&($('#mgsave').onclick=()=>{const url=$('#mgu').value.trim(),token=$('#mgt').value.trim();if(!url||!token)return alert('URL et token requis');localStorage.setItem('bdv_cfg',JSON.stringify({type:'mongo',url,token}));location.reload()});
   $('#migrate')&&($('#migrate').onclick=async()=>{let n=0;try{for(const t of TABLES){for(const r of await mock.list(t)){await db.upsert(t,r,t==='settings'?'key':'id');n++}}}catch(e){return alert('Erreur : '+e.message)}toast(n+' enregistrement(s) envoyé(s)');await load()});
-  $('#sboff')&&($('#sboff').onclick=()=>{localStorage.removeItem('bdv_cfg');location.reload()});
+  $('#sboff')&&($('#sboff').onclick=()=>{localStorage.setItem('bdv_cfg',JSON.stringify({type:'local'}));location.reload()});
   $('#reset')&&($('#reset').onclick=()=>{if(confirm('Effacer toutes les données locales ?')){Object.keys(localStorage).filter(k=>k.startsWith('bdv_')&&k!=='bdv_cfg').forEach(k=>localStorage.removeItem(k));location.reload()}});
   const dl=(name,txt,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type}));a.download=name;a.click()};
   $('#expj')&&($('#expj').onclick=()=>dl('bdv-sauvegarde.json',JSON.stringify(S,null,2),'application/json'));

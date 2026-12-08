@@ -102,6 +102,26 @@ const monthOf=d=>d.slice(0,7);
 const sumTx=(kind,pred=()=>true)=>S.transactions.filter(t=>t.kind===kind&&pred(t)).reduce((a,t)=>a+ +t.amount,0);
 
 
+
+/* ============ CARTE DES PRIX DU BAR (PDF "Prix Simples") ============ */
+// code fournisseur → [nom, prix de vente à l'unité FCFA, catégorie, unités par colis (si ≠ conditionnement du ticket)]
+const PRIX={
+EXP65C:['33 Export 65cl',750,'Bière'],CAS65C:['Castel 65cl',750,'Bière'],MUT65C:['Mützig 65cl',750,'Bière'],DOP65C:['Doppel 65cl',750,'Bière'],
+BFT50C:['Beaufort ordinaire 50cl',750,'Bière'],BFL50C:['Beaufort Light 50cl',750,'Bière'],CHC50C:['Chill 50cl',750,'Bière'],
+ISE65C:['Isenbeck 65cl',900,'Bière'],HEI33V:['Heineken bouteille 33cl',1000,'Bière'],MNY65C:['Manyan 65cl',600,'Bière'],
+BWC50C:['Booster Whisky Cola 50cl',750,'Booster'],BGT50C:['Booster Gin Tonic 50cl',750,'Booster'],
+TPO10P:['TOP Orange',500,'Soda'],TPG10P:['TOP Grenadine',500,'Soda'],TPA10P:['TOP Ananas',500,'Soda'],TPP10P:['TOP Pamplemousse',500,'Soda'],
+WCO10P:['World Cola',600,'Soda'],VIT15P:['Vitale 1,5 L',300,'Eau',6],TGI15P:['Tangui 1,5 L',400,'Eau',6],ORG10P:['Orijin',800,'Bière']
+};
+async function applyPrix(){
+  let n=0;
+  for(const p of S.products){const m=PRIX[p.code];if(!m)continue;
+    const patch={name:m[0],sell_price_unit:m[1],category:m[2]};
+    if(m[3]&&p.units_per_casier!==m[3]){patch.units_per_casier=m[3]}
+    Object.assign(p,patch);await db.update('products',p.id,patch);n++}
+  return n;
+}
+
 /* ============ FACTURES FOURNISSEUR (OMB'S SARL) ============ */
 // [n°, date, vendeur, lignes[[code,qté,conditionnement,total TTC]], liquide TTC, frais enlèvement TTC, net à payer, casiers consignés, ristourne, paiement]
 const OMB=[
@@ -187,6 +207,7 @@ async function importOMB(addStock){
     await addTx({date,kind:'depense',category:"Frais d'enlèvement",label:'Facture '+num,amount:frais});
     n++;
   }
+  await applyPrix();
   return n;
 }
 function vFactures(){
@@ -279,6 +300,7 @@ function vReglages(){
   <label>Clé anon / publishable<input id="sbk" value="${esc(cfg.key||'')}"></label>
   <div class="row"><button class="b" id="sbsave">Connecter</button>${useSB?'<button class="g btn" id="sboff">Revenir en local</button>':''}</div></div>
   <h2>Import des factures</h2><div class="card"><p class="sub">Crée les produits (par code), les dépenses « Achats stock » et « Frais d’enlèvement » pour chaque facture.</p><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="addStock" style="width:auto;margin:0"> Ajouter aussi les quantités au stock (sinon fais un inventaire)</label><button class="b" id="impOMB2">Importer les factures OMB'S</button></div>
+  <h2>Carte des prix</h2><div class="card"><p class="sub">Applique les noms et prix de vente de la carte du bar (33 Export 750, Heineken 1 000, Isenbeck 900, Manyan 600, TOP 500…) aux produits reconnus par leur code.</p><button class="b" id="applyPrix">Appliquer la carte des prix</button></div>
   <h2>Export</h2><div class="card row"><button class="g btn" id="expj">Sauvegarde JSON</button><button class="g btn" id="expc">Transactions CSV</button></div>
   ${useSB?'':`<h2>Zone dangereuse</h2><div class="card"><button class="d" id="reset">Tout effacer (mode local)</button></div>`}`;
 }
@@ -288,7 +310,7 @@ function modal(html){$('#modal').innerHTML=`<div class="card" style="margin-top:
 function prodForm(p={}){
   modal(`<form id="pf"><div class="form">
   <label>Nom<input name="name" value="${esc(p.name||'')}" required></label>
-  <label>Catégorie<select name="category">${['Bière','Soft','Vin','Spiritueux','Autre'].map(c=>`<option ${p.category===c?'selected':''}>${c}</option>`).join('')}</select></label>
+  <label>Catégorie<select name="category">${['Bière','Booster','Soda','Eau','Soft','Vin','Spiritueux','Autre','Boisson'].map(c=>`<option ${p.category===c?'selected':''}>${c}</option>`).join('')}</select></label>
   <label>Code<input name="code" value="${esc(p.code||'')}"></label>
   <label>Conditionnement (C12, P06…)<input name="pack" value="${esc(p.pack||'C12')}"></label>
   <label>Unités / casier<input type="number" name="units_per_casier" value="${p.units_per_casier||12}" required></label>
@@ -324,6 +346,7 @@ async function addTx(t){const r={id:uid(),...t};S.transactions.push(r);await db.
 function bind(){
   const q=s=>document.querySelectorAll(s);
   for(const id of ['impOMB','impOMB2'])$('#'+id)&&($('#'+id).onclick=async()=>{const n=await importOMB($('#addStock')?.checked);toast(n+' facture(s) importée(s)');view='factures';render()});
+  $('#applyPrix')&&($('#applyPrix').onclick=async()=>{const n=await applyPrix();toast(n+' produit(s) mis à jour');view='stock';render()});
   $('#addP')&&($('#addP').onclick=()=>prodForm());
   q('[data-edit]').forEach(b=>b.onclick=()=>prodForm(S.products.find(p=>p.id===b.dataset.edit)));
   q('[data-mv]').forEach(b=>b.onclick=()=>mvForm(S.products.find(p=>p.id===b.dataset.mv)));

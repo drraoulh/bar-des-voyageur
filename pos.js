@@ -4,7 +4,7 @@
 
 const ROLES = { patron: 'Patron', caissier: 'Caissier', serveur: 'Serveur' };
 const ACCESS = {
-  patron: ['caisse', 'notes', 'dashboard', 'stock', 'ventes', 'sorties', 'rapports', 'cloture', 'dettes', 'casiers', 'factures', 'compta', 'equipe', 'reglages'],
+  patron: ['caisse', 'notes', 'dashboard', 'stock', 'inventaire', 'ventes', 'sorties', 'rapports', 'cloture', 'dettes', 'casiers', 'factures', 'compta', 'equipe', 'reglages'],
   caissier: ['caisse', 'notes', 'dashboard', 'ventes', 'sorties', 'cloture', 'dettes', 'casiers'],
   serveur: ['caisse', 'notes']
 };
@@ -139,10 +139,10 @@ function refreshOrder() {
 async function closeOrder(printAfter) {
   const o = S.cur;
   o.status = 'paid'; o.closed_at = nowIso(); o.closed_by = S.user.name; o.date = today(); o.total = orderTotal(o);
-  const moves = [], touched = new Set(); let vides = 0;
+  const moves = [], touched = new Set(); const vm = {};
   for (const it of o.items) {
     const p = S.products.find(x => x.id === it.product_id); if (!p) continue;
-    vides += casiersVidesGen(p, p.stock, p.stock - it.qty);
+    addV(vm, p, p.stock, p.stock - it.qty);
     p.stock -= it.qty; touched.add(p);
     moves.push({ id: uid(), date: o.date, product_id: p.id, product_name: p.name, type: 'vente', qty: -it.qty, note: 'Note n°' + o.number });
   }
@@ -150,7 +150,7 @@ async function closeOrder(printAfter) {
   await db.upsert('orders', o);
   await bulk('movements', moves); S.movements.push(...moves);
   for (const p of touched) await db.update('products', p.id, { stock: p.stock });
-  await adjVides(vides, 'Note n°' + o.number);
+  const vides = sumV(vm); await adjVidesMap(vm, 'Note n°' + o.number);
   await addTx({ date: o.date, kind: 'recette', category: 'Ventes', label: 'Note n°' + o.number + (o.label ? ' (' + o.label + ')' : ''), amount: o.total });
   for (const p of o.payments.filter(x => isCredit(x.method))) {
     const d = { id: uid(), date: o.date, name: (p.name || o.label || 'Sans nom').trim(), label: 'Note n°' + o.number, amount: +p.amount, paid: false, paid_date: null };

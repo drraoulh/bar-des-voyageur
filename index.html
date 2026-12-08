@@ -85,6 +85,8 @@ code{background:var(--sheet2);padding:1px 5px;border-radius:4px;font-size:13px}
 
 @media (max-width:760px){
  .topbar{padding:10px 14px;flex-wrap:nowrap;gap:8px}
+ .brand b{font-size:16px}.brand span{display:none}
+ .who{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .badge{font-size:11px;padding:2px 7px;white-space:nowrap}
  .receipt{position:sticky;bottom:50px;background:var(--bg);z-index:4;padding:10px 4px}
  nav{position:fixed;left:0;right:0;bottom:0;margin:0;background:var(--ink);justify-content:space-between;padding:0 4px;z-index:8;overflow-x:auto}
@@ -115,16 +117,43 @@ code{background:var(--sheet2);padding:1px 5px;border-radius:4px;font-size:13px}
 }
 .printhead{display:none}
 .dl{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.dact{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+
+.who{margin-left:auto}.who[hidden]{display:none}
+.chips,.who-list{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.chip{background:var(--sheet);border:1.5px solid #b8c2b6;border-radius:99px;padding:7px 14px;font:500 14.5px "IBM Plex Sans",sans-serif;cursor:pointer;color:var(--ink)}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.chip small{display:block;font-size:11.5px;opacity:.75;font-weight:400}
+.pos{display:grid;grid-template-columns:1fr 380px;gap:20px;align-items:start}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:10px}
+.tile{position:relative;text-align:left;background:var(--sheet);border:1.5px solid var(--ink);border-radius:8px;padding:10px 10px 8px;display:flex;flex-direction:column;gap:2px;cursor:pointer;min-height:92px;color:var(--ink);font-family:inherit}
+.tile b{font-size:14.5px;line-height:1.2}.tile span{font-weight:600;font-size:14px}.tile em{font-style:normal;font-size:12.5px;color:var(--mut);margin-top:auto}
+.tile:active{background:var(--yellow)}.tile.out{border-style:dashed;opacity:.75}
+.qb{position:absolute;top:-8px;right:-8px;background:var(--yellow);border:2px solid var(--ink);border-radius:99px;min-width:26px;height:26px;display:grid;place-items:center;font:700 13px "IBM Plex Sans",sans-serif;font-style:normal}
+.posR{position:sticky;top:76px}
+.lines td{padding:8px 4px}.qn{display:inline-block;min-width:28px;text-align:center;font-weight:700}
+.otot{display:flex;justify-content:space-between;align-items:baseline;border-top:2px dashed var(--ink);border-bottom:2px dashed var(--ink);padding:10px 2px;margin-top:10px}
+.otot b{font:800 1.6rem "Bricolage Grotesque",sans-serif}
+.obar{display:none}
+.notes{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}.note .v{margin:6px 0 10px}
+button:disabled{opacity:.45;cursor:not-allowed}
+@media (max-width:760px){
+ .pos{grid-template-columns:1fr}.posR{position:static}
+ .obar{display:flex;position:fixed;left:0;right:0;bottom:50px;background:var(--yellow);border-top:2px solid var(--ink);padding:8px 14px;align-items:center;justify-content:space-between;gap:10px;z-index:7;font-weight:600}
+ .obar b{font:800 1.2rem "Bricolage Grotesque",sans-serif}
+ .tiles{grid-template-columns:repeat(2,1fr)}
+ .who{margin-left:0}
+}
 @media (prefers-reduced-motion:reduce){.crates i{animation:none}}
 </style>
 </head>
 <body>
-<div class="topbar"><div class="brand"><b>Bar des Voyageurs</b><span>Nkolmesseng, Yaoundé</span></div><span id="mode" class="badge"></span><button class="gear g sm" id="gear" type="button" aria-haspopup="true">Plus</button><div id="morebox" class="morebox" hidden></div><nav id="nav" aria-label="Sections"></nav></div>
+<div class="topbar"><div class="brand"><b>Bar des Voyageurs</b><span>Nkolmesseng, Yaoundé</span></div><span id="mode" class="badge"></span><button class="g sm who" id="who" type="button" hidden></button><button class="gear g sm" id="gear" type="button" aria-haspopup="true">Plus</button><div id="morebox" class="morebox" hidden></div><nav id="nav" aria-label="Sections"></nav></div>
 <main id="app"></main>
 <script src="config.js"></script>
+<script src="pos.js"></script>
 <script>
 /* ============ COUCHE DONNÉES : Supabase ============ */
-const TABLES=['products','movements','transactions','casier_log','invoices','debts','settings'];
+const TABLES=['products','movements','transactions','casier_log','invoices','debts','staff','orders','day_closings','activity_log','settings'];
 const cfg=window.BDV_DEFAULT||{};
 const uid=()=>crypto.randomUUID();
 const sb={
@@ -141,9 +170,9 @@ const sb={
 const db=sb;
 
 /* ============ ÉTAT ============ */
-let S={products:[],movements:[],transactions:[],casier_log:[],invoices:[],debts:[],period:{from:new Date().toISOString().slice(0,8)+'01',to:new Date().toISOString().slice(0,10)},settings:{casiers_total:180,vides:0,fournisseur:0,perdus:0,consigne:3600}};
+let S={products:[],movements:[],transactions:[],casier_log:[],invoices:[],debts:[],staff:[],orders:[],day_closings:[],activity_log:[],user:null,period:{from:new Date().toLocaleDateString('sv-SE',{timeZone:'Africa/Douala'}).slice(0,8)+'01',to:new Date().toLocaleDateString('sv-SE',{timeZone:'Africa/Douala'})},settings:{casiers_total:180,vides:0,fournisseur:0,perdus:0,consigne:3600}};
 let view='dashboard';
-const today=()=>new Date().toISOString().slice(0,10);
+const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Africa/Douala'});
 const eur=n=>Math.round(+n||0).toLocaleString('fr-FR')+' FCFA';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=s=>document.querySelector(s);
@@ -158,6 +187,8 @@ async function load(){
       if(t==='settings'){rows.forEach(r=>S.settings[r.key]=r.value)}else S[t]=rows;
     }
     S.loaded=true;
+    S.user=S.staff.find(x=>x.id===localStorage.getItem('bdv_user')&&x.active)||null;
+    if(S.user)view=S.user.role==='patron'?'dashboard':'caisse';
   }catch(e){S.loadError=e.message}
   render();
 }
@@ -316,21 +347,24 @@ const inPeriod=d=>!!d&&d>=S.period.from&&d<=S.period.to;
 const periodBar=()=>`<div class="row noprint" style="margin:6px 0 14px"><label style="margin:0;flex:0 0 auto">Du<input type="date" id="pfrom" value="${S.period.from}"></label><label style="margin:0;flex:0 0 auto">Au<input type="date" id="pto" value="${S.period.to}"></label><button class="g btn sm" id="pmonth" type="button">Ce mois</button><button class="g btn sm" id="pall" type="button">Tout</button></div>`;
 const periodLabel=()=>S.period.from<'2001'?'toutes périodes':'du '+S.period.from+' au '+S.period.to;
 const dlf=(name,txt,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+txt],{type}));a.download=name;a.click()};
-const MORE=['factures','compta','reglages'];
+const PRIMARY=['caisse','notes','dashboard','stock','dettes'];
 
-const NAV=[['dashboard','Accueil'],['stock','Stock'],['ventes','Ventes'],['dettes','Dettes'],['casiers','Casiers'],['factures','Factures'],['compta','Compta'],['reglages','Réglages']];
+const NAV=[['caisse','Caisse'],['notes','Notes'],['dashboard','Accueil'],['stock','Stock'],['dettes','Dettes'],['ventes','Ventes'],['rapports','Rapports'],['cloture','Clôture'],['casiers','Casiers'],['factures','Factures'],['compta','Compta'],['equipe','Équipe'],['reglages','Réglages']];
 function render(){
   $('#mode').textContent=S.loadError?'Hors ligne':S.loaded?'Connecté':'Chargement…';$('#mode').className='badge'+(S.loaded?' on':S.loadError?' off':'');
   if(S.loadError){$('#app').innerHTML=`<div class="card" style="max-width:460px;margin:30px auto"><h2>Impossible de joindre la base</h2><p>Vérifie ta connexion internet, puis réessaie.</p><p class="sub">${esc(S.loadError)}</p><button class="b" id="retry" type="button">Réessayer</button></div>`;$('#retry').onclick=()=>{$('#mode').textContent='Chargement…';load()};return}
   if(!S.loaded){$('#app').innerHTML='<p class="sub" style="padding:20px">Chargement des données…</p>';return}
-  $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${view===k?'act':''}${MORE.includes(k)?' m':''}" data-v="${k}">${l}</button>`).join('');
-  $('#morebox').innerHTML=NAV.filter(([k])=>MORE.includes(k)).map(([k,l])=>`<button class="g btn sm" data-v="${k}">${l}</button>`).join('');
+  if(!S.user){$('#nav').innerHTML='';$('#who').hidden=true;$('#gear').hidden=true;$('#app').innerHTML=vLogin();bindPos();return}
+  const NV=NAV.filter(([k])=>canView(k));if(!canView(view))view=NV[0][0];
+  $('#who').hidden=false;$('#who').textContent=S.user.name;$('#who').setAttribute('aria-label','Changer d’utilisateur, connecté : '+S.user.name);$('#who').title='Changer d’utilisateur';$('#gear').hidden=!NV.some(([k])=>!PRIMARY.includes(k));
+  $('#nav').innerHTML=NV.map(([k,l])=>`<button class="${view===k?'act':''}${PRIMARY.includes(k)?'':' m'}" data-v="${k}">${l}</button>`).join('');
+  $('#morebox').innerHTML=NV.filter(([k])=>!PRIMARY.includes(k)).map(([k,l])=>`<button class="g btn sm" data-v="${k}">${l}</button>`).join('');
   $('#morebox').hidden=true;
   $('#gear').onclick=()=>{$('#morebox').hidden=!$('#morebox').hidden};
   $('#morebox').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
   $('#nav').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
   const title=(NAV.find(x=>x[0]===view)||[,''])[1];
-  $('#app').innerHTML=`<div class="printhead">Bar des Voyageurs, Nkolmesseng — ${title} — imprimé le ${today()}</div>${view==='reglages'?'':'<div class="noprint" style="text-align:right;margin:-6px 0 10px"><button class="g btn sm" data-print type="button">Imprimer cette page</button></div>'}`+({dashboard:vDash,stock:vStock,ventes:vVentes,dettes:vDettes,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
+  $('#app').innerHTML=`<div class="printhead">Bar des Voyageurs, Nkolmesseng — ${title} — imprimé le ${today()}</div>${view==='reglages'||view==='caisse'?'':'<div class="noprint" style="text-align:right;margin:-6px 0 10px"><button class="g btn sm" data-print type="button">Imprimer cette page</button></div>'}`+({dashboard:vDash,caisse:vCaisse,notes:vNotes,rapports:vRapports,cloture:vCloture,equipe:vEquipe,stock:vStock,ventes:vVentes,dettes:vDettes,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
   bind();
 }
 function casierBreakdown(){
@@ -509,6 +543,7 @@ function mvForm(p){
 }
 async function addTx(t){const r={id:uid(),...t};S.transactions.push(r);await db.insert('transactions',r)}
 function bind(){
+  bindPos();
   const q=s=>document.querySelectorAll(s);
   for(const id of ['impOMB','impOMB2'])$('#'+id)&&($('#'+id).onclick=async()=>{const n=await importOMB($('#addStock')?.checked);toast(n+' facture(s) importée(s)');view='factures';render()});
   if($('#vf')){
@@ -526,6 +561,7 @@ function bind(){
       await adjVides(vides,'Fiche ventes '+f.date);
       const gap=f.cash!==''?` (encaissé ${eur(+f.cash)}, écart ${eur(+f.cash-total)})`:'';
       await addTx({date:f.date,kind:'recette',category:'Ventes',label:'Fiche ventes '+f.date+gap,amount:total});
+      const qo={id:uid(),number:nextNumber(),label:'Fiche du jour',status:'paid',items:items.map(([p,q])=>({product_id:p.id,name:p.name,qty:q,price:+p.sell_price_unit})),total,payments:[{method:'Cash',amount:total,at:new Date().toISOString()}],opened_by:S.user.name,closed_by:S.user.name,note:gap.trim(),date:f.date,opened_at:new Date().toISOString(),closed_at:new Date().toISOString()};S.orders.push(qo);await db.insert('orders',qo);
       render();toast('Fiche enregistrée : '+eur(total)+(vides?' · +'+vides+' casier(s) vide(s)':''))}}
   $('#fillStock')&&($('#fillStock').onclick=async()=>{if(!confirm('Ajouter au stock les quantités de toutes les factures pas encore comptées ?'))return;const n=await fillStockFromInvoices();toast(n+' ligne(s) ajoutée(s) au stock');view='stock';render()});
   const setP=()=>{S.period.from=$('#pfrom').value||S.period.from;S.period.to=$('#pto').value||S.period.to;render()};
@@ -557,6 +593,7 @@ function bind(){
   $('#expj')&&($('#expj').onclick=()=>dl('bdv-sauvegarde.json',JSON.stringify(S,null,2),'application/json'));
   $('#expc')&&($('#expc').onclick=()=>dl('transactions.csv',['date;type;categorie;libelle;montant',...S.transactions.map(t=>[t.date,t.kind,t.category,t.label,t.amount].join(';'))].join('\n'),'text/csv'));
 }
+setInterval(async()=>{if(!S.loaded||!S.user||document.hidden||view!=='notes')return;try{S.orders=await db.list('orders');render()}catch(e){}},20000);
 render();load();
 </script>
 </body>

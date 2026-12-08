@@ -167,7 +167,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <script src="demo.js"></script>
 <script>
 /* ============ COUCHE DONNÉES : Supabase ============ */
-const TABLES=['products','movements','transactions','casier_log','invoices','debts','staff','orders','day_closings','activity_log','settings'];
+const TABLES=['products','movements','transactions','casier_log','invoices','debts','staff','orders','day_closings','activity_log','recurring','settings'];
 const cfg=window.BDV_DEFAULT||{};
 const uid=()=>crypto.randomUUID();
 const sb={
@@ -193,7 +193,7 @@ const sb={
 const db=DEMO?demoDb:sb;
 
 /* ============ ÉTAT ============ */
-let S={products:[],movements:[],transactions:[],casier_log:[],invoices:[],debts:[],staff:[],orders:[],day_closings:[],activity_log:[],user:null,period:{from:new Date().toLocaleDateString('sv-SE',{timeZone:'Africa/Douala'}).slice(0,8)+'01',to:new Date().toLocaleDateString('sv-SE',{timeZone:'Africa/Douala'})},settings:{casiers_total:180,vides:0,fournisseur:0,perdus:0,consigne:3600}};
+let S={products:[],movements:[],transactions:[],casier_log:[],invoices:[],debts:[],recurring:[],staff:[],orders:[],day_closings:[],activity_log:[],user:null,period:{from:new Date().toLocaleDateString('sv-SE',{timeZone:'Africa/Douala'}).slice(0,8)+'01',to:new Date().toLocaleDateString('sv-SE',{timeZone:'Africa/Douala'})},settings:{casiers_total:180,vides:0,fournisseur:0,perdus:0,consigne:3600}};
 let view='dashboard';
 const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Africa/Douala'});
 const eur=n=>Math.round(+n||0).toLocaleString('fr-FR')+' FCFA';
@@ -210,6 +210,7 @@ async function load(){
       if(t==='settings'){rows.forEach(r=>S.settings[r.key]=r.value)}else S[t]=rows;
     }
     S.loaded=true;
+    try{await generateRecurring()}catch(e){}
     if(DEMO){const x=new Date(today()+'T12:00:00Z');x.setUTCDate(x.getUTCDate()-29);S.period={from:x.toISOString().slice(0,10),to:today()}}
     S.user=DEMO?S.staff.find(x=>x.role==='patron'):S.staff.find(x=>x.id===localStorage.getItem('bdv_user')&&x.active)||null;
     if(S.user)view=S.user.role==='patron'?'dashboard':'caisse';
@@ -238,6 +239,31 @@ async function adjVidesMap(vm,note){for(const [sup,n] of Object.entries(vm))awai
 const valeurStock=()=>S.products.reduce((a,p)=>a+casiersPleins(p)*p.buy_price_casier,0);
 const valeurVente=()=>S.products.reduce((a,p)=>a+p.stock*p.sell_price_unit,0);
 const monthOf=d=>d.slice(0,7);
+
+const NOT_CHARGE=['Achats stock','Consigne casiers'];
+function monthStats(m){
+  const inM=d=>monthOf(d)===m;
+  const ventes=S.transactions.filter(t=>t.kind==='recette'&&t.category==='Ventes'&&inM(t.date)).reduce((a,t)=>a+ +t.amount,0);
+  const cogs=S.orders.filter(o=>o.status==='paid'&&inM(o.date)).reduce((a,o)=>a+o.items.reduce((b,i)=>{const p=S.products.find(x=>x.id===i.product_id);return b+(p?p.buy_price_casier/(+p.units_per_casier||12)*i.qty:0)},0),0);
+  const det={};let charges=0;
+  S.transactions.filter(t=>t.kind==='depense'&&inM(t.date)&&!NOT_CHARGE.includes(t.category)).forEach(t=>{det[t.category]=(det[t.category]||0)+ +t.amount;charges+=+t.amount});
+  const achats=S.transactions.filter(t=>t.kind==='depense'&&inM(t.date)&&NOT_CHARGE.includes(t.category)).reduce((a,t)=>a+ +t.amount,0);
+  return {m,ventes,cogs,marge:ventes-cogs,charges,det,achats,net:ventes-cogs-charges};
+}
+// Ajoute chaque mois les charges fixes (loyer, salaires…) : une seule écriture par charge et par mois
+async function generateRecurring(){
+  const t=today(),cur=t.slice(0,7),rows=[];
+  for(const r of S.recurring.filter(x=>x.active)){
+    let [y,mo]=r.start_month.split('-').map(Number);
+    while(y+'-'+String(mo).padStart(2,'0')<=cur){
+      const m=y+'-'+String(mo).padStart(2,'0'),dim=new Date(Date.UTC(y,mo,0)).getUTCDate(),date=m+'-'+String(Math.min(+r.day,dim)).padStart(2,'0'),id='rec-'+r.id+'-'+m;
+      if(date<=t&&!S.transactions.some(x=>x.id===id))rows.push({id,date,kind:'depense',category:r.category,label:r.label,amount:+r.amount});
+      mo++;if(mo>12){mo=1;y++}
+    }
+  }
+  for(const r of rows){S.transactions.push(r);try{await db.upsert('transactions',r)}catch(e){}}
+  return rows.length;
+}
 const sumTx=(kind,pred=()=>true)=>S.transactions.filter(t=>t.kind===kind&&pred(t)).reduce((a,t)=>a+ +t.amount,0);
 
 
@@ -409,7 +435,7 @@ const parcTotal=()=>+S.settings.casiers_total||180;
 const parcAutres=()=>Math.max(0,parcTotal()-Object.values(parc()).reduce((a,b)=>a+ +b,0));
 
 function vDash(){
-  const c=casierBreakdown(),m=monthOf(today());
+  const c=casierBreakdown(),m=monthOf(today()),ms=monthStats(m);
   const rec=sumTx('recette',t=>monthOf(t.date)===m),dep=sumTx('depense',t=>monthOf(t.date)===m);
   const low=S.products.filter(p=>casiersPleins(p)<p.min_casiers);
   const pl=n=>n+' casier'+(n>1?'s':'');
@@ -427,9 +453,9 @@ function vDash(){
   </section>
   <div class="facts">
     <div><div class="k">Valeur du stock à l’achat</div><div class="v">${eur(valeurStock())}</div><div class="sub">${eur(valeurVente())} à la vente</div></div>
-    <div><div class="k">Recettes du mois</div><div class="v ok">${eur(rec)}</div></div>
-    <div><div class="k">Dépenses du mois</div><div class="v bad">${eur(dep)}</div></div>
-    <div><div class="k">Résultat du mois</div><div class="v ${rec-dep>=0?'ok':'bad'}">${eur(rec-dep)}</div></div>
+    <div><div class="k">Ventes du mois</div><div class="v">${eur(ms.ventes)}</div></div>
+    <div><div class="k">Charges du mois</div><div class="v bad">${eur(ms.charges)}</div><div class="sub">loyer, salaires, lumière, Canal+…</div></div>
+    <div><div class="k">Bénéfice net du mois</div><div class="v ${ms.net>=0?'ok':'bad'}">${eur(ms.net)}</div><div class="sub">ventes, moins coût des bouteilles, moins charges</div></div>
   </div>
   <h2>À recommander</h2>
   ${low.length?`<div class="card tw"><table>${low.map(p=>`<tr><td>${esc(p.name)}</td><td class="r low">${stockFmt(p)}</td><td class="r sub">seuil ${p.min_casiers}</td></tr>`).join('')}</table></div>`:'<p class="sub">Rien à recommander pour l’instant.</p>'}`;
@@ -586,7 +612,13 @@ function vCompta(){
     <label>Libellé<input name="label"></label>
     <label>Montant (FCFA)<input type="number" step="1" name="amount" required></label>
   </div><button class="b">Ajouter</button></form>
-  <h2>Bilan par mois</h2><div class="card tw"><table><tr><th>Mois</th><th class="r">Recettes</th><th class="r">Dépenses</th><th class="r">Résultat</th></tr>
+  <h2>Bénéfice net par mois</h2><div class="card tw"><table><tr><th>Mois</th><th class="r">Ventes</th><th class="r">Coût des bouteilles</th><th class="r">Charges</th><th class="r">Bénéfice net</th></tr>
+  ${months.map(monthStats).map(x=>`<tr><td>${x.m}</td><td class="r">${eur(x.ventes)}</td><td class="r">${eur(x.cogs)}</td><td class="r">${eur(x.charges)}<div class="sub">${Object.entries(x.det).map(([k,v])=>esc(k)+' '+eur(v)).join(', ')}</div></td><td class="r ${x.net<0?'low':''}"><b>${eur(x.net)}</b></td></tr>`).join('')||'<tr><td colspan=5 class="sub">Aucune opération</td></tr>'}</table></div>
+  <h2>Charges fixes chaque mois</h2>
+  <div class="card tw"><table><tr><th>Charge</th><th class="r">Montant</th><th class="r">Jour du mois</th><th class="r">Depuis</th><th></th></tr>${S.recurring.map(r=>`<tr><td>${esc(r.label)}<div class="sub">${esc(r.category)}${r.active?'':' · en pause'}</div></td><td class="r">${eur(r.amount)}</td><td class="r">le ${r.day}</td><td class="r sub">${esc(r.start_month)}</td><td class="r noprint"><button class="g btn sm" type="button" data-rec-edit="${r.id}">Modifier</button> <button class="g btn sm" type="button" data-rec-toggle="${r.id}">${r.active?'Mettre en pause':'Reprendre'}</button> <button class="d" type="button" data-rec-del="${r.id}">Supprimer</button></td></tr>`).join('')||'<tr><td colspan=5 class="sub">Aucune charge fixe.</td></tr>'}
+  <tr><th>Total par mois</th><th class="r">${eur(S.recurring.filter(r=>r.active).reduce((a,r)=>a+ +r.amount,0))}</th><th colspan=3></th></tr></table></div>
+  <form id="recf" class="card noprint"><div class="form"><label>Nom<input name="label" required placeholder="Ex. Salaire Michelle" autocomplete="off"></label><label>Catégorie<input name="category" list="cats" required placeholder="Salaires, Loyer…" autocomplete="off"></label><label>Montant (FCFA)<input type="number" name="amount" min="0" required inputmode="numeric"></label><label>Jour du mois<input type="number" name="day" min="1" max="31" value="1" required></label><label>À partir de<input type="month" name="start" value="${today().slice(0,7)}" required></label></div><button class="b">Ajouter la charge fixe</button><p class="sub">Chaque mois, l’écriture est ajoutée toute seule à la date prévue.</p></form>
+  <h2>Trésorerie par mois</h2><p class="sub">Argent entré moins argent sorti, achats de boissons compris.</p><div class="card tw"><table><tr><th>Mois</th><th class="r">Recettes</th><th class="r">Dépenses</th><th class="r">Résultat</th></tr>
   ${months.map(m=>{const r=sumTx('recette',t=>monthOf(t.date)===m),d=sumTx('depense',t=>monthOf(t.date)===m);return `<tr><td>${m}</td><td class="r">${eur(r)}</td><td class="r">${eur(d)}</td><td class="r ${r-d>=0?'':'low'}">${eur(r-d)}</td></tr>`}).join('')||'<tr><td colspan=4 class="sub">Aucune opération</td></tr>'}</table></div>
   <h2>Opérations</h2><div class="card tw"><table><tr><th>Date</th><th>Catégorie</th><th>Libellé</th><th class="r">Montant</th><th></th></tr>
   ${S.transactions.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,60).map(t=>`<tr><td>${t.date}</td><td><span class="tag">${esc(t.category)}</span></td><td>${esc(t.label)}</td><td class="r" style="color:var(--${t.kind==='recette'?'ok':'bad'})">${t.kind==='recette'?'+':'−'}${eur(t.amount)}</td><td class="r"><button class="d" data-delt="${t.id}">Supprimer</button></td></tr>`).join('')||'<tr><td colspan=5 class="sub">Rien</td></tr>'}</table></div>`;
@@ -676,6 +708,10 @@ function bind(){
   document.querySelectorAll('[data-payall]').forEach(b=>b.onclick=async()=>{const n=b.dataset.payall;const L=S.debts.filter(d=>d.name===n&&!d.paid&&+d.amount>0);if(!L.length)return alert('Aucune dette avec un montant pour '+n);const tot=L.reduce((a,d)=>a+ +d.amount,0);if(!confirm(n+' a payé '+eur(tot)+' ?'))return;for(const d of L){Object.assign(d,{paid:true,paid_date:today()});await db.update('debts',d.id,{paid:true,paid_date:today()})}render();toast(n+' est à jour')});
   document.querySelectorAll('[data-edit-debt]').forEach(b=>b.onclick=async()=>{const d=S.debts.find(x=>x.id===b.dataset.editDebt);const a=prompt('Montant (FCFA) pour '+d.name,d.amount);if(a===null)return;const l=prompt('Ce qu’il a pris',d.label||'');if(l===null)return;Object.assign(d,{amount:Math.round(+a)||0,label:l});await db.update('debts',d.id,{amount:d.amount,label:l});render()});
   document.querySelectorAll('[data-del-debt]').forEach(b=>b.onclick=async()=>{if(!confirm('Supprimer cette ligne ?'))return;await db.remove('debts',b.dataset.delDebt);S.debts=S.debts.filter(x=>x.id!==b.dataset.delDebt);render()});
+  $('#recf')&&($('#recf').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));const r={id:uid(),label:f.label.trim(),category:f.category.trim(),amount:+f.amount,day:Math.min(31,Math.max(1,+f.day||1)),active:true,start_month:f.start};S.recurring.push(r);await db.insert('recurring',r);const n=await generateRecurring();if(S.user)logAct('charge fixe ajoutée',r.label+' '+eur(r.amount));render();toast('Charge fixe ajoutée'+(n?' · '+n+' écriture(s) du mois':''))});
+  document.querySelectorAll('[data-rec-toggle]').forEach(b=>b.onclick=async()=>{const r=S.recurring.find(x=>x.id===b.dataset.recToggle);r.active=!r.active;await db.update('recurring',r.id,{active:r.active});if(r.active)await generateRecurring();render()});
+  document.querySelectorAll('[data-rec-edit]').forEach(b=>b.onclick=async()=>{const r=S.recurring.find(x=>x.id===b.dataset.recEdit);const a=prompt('Montant mensuel (FCFA) pour '+r.label,r.amount);if(a===null)return;const d=prompt('Jour du mois (1 à 31)',r.day);if(d===null)return;r.amount=Math.round(+a)||0;r.day=Math.min(31,Math.max(1,Math.round(+d)||1));await db.update('recurring',r.id,{amount:r.amount,day:r.day});render();toast('Charge modifiée : les mois déjà ajoutés ne changent pas')});
+  document.querySelectorAll('[data-rec-del]').forEach(b=>b.onclick=async()=>{if(!confirm('Supprimer cette charge fixe ? Les écritures déjà ajoutées restent.'))return;await db.remove('recurring',b.dataset.recDel);S.recurring=S.recurring.filter(x=>x.id!==b.dataset.recDel);render()});
   $('#ctlBtn')&&($('#ctlBtn').onclick=()=>{view='controle';render()});
   $('#ctlback')&&($('#ctlback').onclick=()=>{view='reglages';render()});
   $('#fixCompta')&&($('#fixCompta').onclick=async()=>{const a=auditNumbers();const rows=[];

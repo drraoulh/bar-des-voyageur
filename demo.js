@@ -1,7 +1,14 @@
 /* ============ MODE DÉMONSTRATION ============
    Ouvert avec  ?demo=1  : les données sont FICTIVES, générées dans le navigateur, jamais envoyées à la base.
    Recharger la page remet la démo à zéro. Les vraies données ne sont ni lues ni modifiées. */
-const DEMO = new URLSearchParams(location.search).has('demo');
+// La démonstration s'ouvre PAR DÉFAUT. ?live=1 affiche les vraies données (et s'en souvient sur cet appareil), ?demo=1 revient à la démonstration.
+let DEMO = true;
+try {
+  const q = new URLSearchParams(location.search);
+  if (q.has('live')) localStorage.setItem('bdv_live', '1');
+  if (q.has('demo')) localStorage.removeItem('bdv_live');
+  DEMO = localStorage.getItem('bdv_live') !== '1';
+} catch (e) { DEMO = true; }
 
 const DEMO_PRODUCTS = [
   // nom, catégorie, bouteilles/casier, achat du casier, vente bouteille, popularité, code
@@ -23,7 +30,7 @@ async function demoGenerate() {
   let seed = 20261208;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   const pickW = list => { let t = list.reduce((a, x) => a + x.w, 0), r = rnd() * t; for (const x of list) { r -= x.w; if (r <= 0) return x; } return list[0]; };
-  const T = { products: [], movements: [], transactions: [], casier_log: [], invoices: [], debts: [], staff: [], orders: [], day_closings: [], activity_log: [], settings: [] };
+  const T = { products: [], movements: [], transactions: [], casier_log: [], invoices: [], debts: [], staff: [], orders: [], day_closings: [], activity_log: [], recurring: [], settings: [] };
   const staff = [
     { id: 'demo-patron', name: 'Patron', role: 'patron', pin_hash: await pinHash('1234'), active: true },
     { id: 'demo-armel', name: 'Armel', role: 'serveur', pin_hash: await pinHash('1111'), active: true },
@@ -83,14 +90,14 @@ async function demoGenerate() {
     T.invoices.push({ id: 'di' + inv, number: num2, date: d, vendor: 'Distributeur (démo)', seller: 'Démo', lines, liquide_ttc: ttc, frais, net: ttc + frais, consigne_casiers: cases, ristourne: Math.round(ttc * 0.035), payment: inv % 3 ? 'Orange Money' : 'Mobile Money' });
     T.transactions.push({ id: 'dt-a' + inv, date: d, kind: 'depense', category: 'Achats stock', label: 'Facture ' + num2, amount: ttc }, { id: 'dt-f' + inv, date: d, kind: 'depense', category: "Frais d'enlèvement", label: 'Facture ' + num2, amount: frais });
   }
-  // charges mensuelles
-  for (let k = DAYS - 1; k >= 0; k--) {
-    const d = addDays(end, -k), dd = +d.slice(8, 10);
-    if (dd === 1) T.transactions.push({ id: 'dt-l' + d, date: d, kind: 'depense', category: 'Loyer', label: 'Loyer du mois', amount: 150000 });
-    if (dd === 5) T.transactions.push({ id: 'dt-e' + d, date: d, kind: 'depense', category: 'Électricité', label: 'Facture d’électricité', amount: 38000 + Math.round(rnd() * 12000) });
-    if (dd === 28) T.transactions.push({ id: 'dt-s' + d, date: d, kind: 'depense', category: 'Salaires', label: 'Salaires de l’équipe', amount: 180000 });
-    if (dd === 15) T.transactions.push({ id: 'dt-m' + d, date: d, kind: 'depense', category: 'Matériel', label: 'Verres, glacières, nettoyage', amount: 12000 + Math.round(rnd() * 15000) });
-  }
+  // charges fixes : mêmes montants que dans la vraie base, ajoutées chaque mois par l'appli
+  const sm = addDays(end, -DAYS).slice(0, 7);
+  T.recurring = [
+    { id: 'rec-michelle', label: 'Salaire Michelle', category: 'Salaires', amount: 50000, day: 28, active: true, start_month: sm },
+    { id: 'rec-loyer', label: 'Loyer', category: 'Loyer', amount: 70000, day: 7, active: true, start_month: sm },
+    { id: 'rec-lumiere', label: 'Lumière (électricité)', category: 'Électricité', amount: 8000, day: 10, active: true, start_month: sm },
+    { id: 'rec-canal', label: 'Canal+', category: 'Abonnements', amount: 7000, day: 15, active: true, start_month: sm }
+  ];
   // stock actuel : plein de casiers pour la démo
   prods.forEach(p => { const big = p.category === 'Bière' || p.category === 'Booster'; const cs = big ? 5 + Math.floor(rnd() * 6) : 3 + Math.floor(rnd() * 6); p.stock = cs * p.units_per_casier + (rnd() < 0.5 ? Math.floor(rnd() * p.units_per_casier) : 0); });
   prods.sort((a, b) => b.w - a.w).forEach(p => { delete p.w; T.products.push(p); });

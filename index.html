@@ -3,47 +3,99 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bar des Voyageur — Stock & Compta</title>
+<title>Bar des Voyageurs — Stock et compta</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light;--bg:#f6f2eb;--card:#ffffff;--card2:#efe9df;--line:#ddd4c6;--txt:#2b2118;--mut:#74685b;--acc:#b86e00;--ok:#23824a;--bad:#c2402e;--blue:#2a74b5}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.4 system-ui,sans-serif}
-header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;flex-wrap:wrap}
-h1{font-size:18px;margin:0;color:var(--acc)}.badge{font-size:11px;padding:2px 8px;border-radius:99px;background:var(--card2);color:var(--mut)}
-.badge.on{background:#dcf2e4;color:var(--ok)}
-nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}nav button{background:none;border:0;color:var(--mut);padding:8px 12px;border-radius:8px;cursor:pointer;font-size:14px}
-nav button.act{background:var(--card2);color:var(--acc)}
-main{padding:16px;max-width:1100px;margin:auto}
-.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
-.k{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em}.v{font-size:26px;font-weight:700;margin-top:4px}
-.v.ok{color:var(--ok)}.v.bad{color:var(--bad)}.v.acc{color:var(--acc)}.sub{color:var(--mut);font-size:12px}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);font-size:14px}
-th{color:var(--mut);font-weight:500;font-size:12px}td.r,th.r{text-align:right}
-.tw{overflow-x:auto}
-button.b,.btn{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:14px}
-button.g{background:var(--card2);color:var(--txt);border:1px solid var(--line)}button.d{background:none;color:var(--bad);border:0;cursor:pointer}
-button.sm{padding:4px 10px;font-size:13px}
-input,select,textarea{background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px;font-size:14px;width:100%}
-label{display:block;font-size:12px;color:var(--mut);margin-bottom:10px}label input,label select{margin-top:4px}
-.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row.sp{justify-content:space-between}
-.form{display:grid;gap:0 12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
-h2{font-size:16px;margin:20px 0 10px}h2:first-child{margin-top:0}
-.bar{height:14px;background:var(--card2);border-radius:99px;overflow:hidden;display:flex;margin:10px 0}
-.bar i{display:block;height:100%}.leg{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
-.leg b{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
-.low{color:var(--bad);font-weight:600}.tag{font-size:11px;padding:2px 7px;border-radius:6px;background:var(--card2)}
-.tag.in{color:var(--ok)}.tag.out{color:var(--bad)}.tag.adj{color:var(--blue)}
-.cas{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
-.ctr{display:flex;align-items:center;gap:8px;margin-top:8px}.ctr span{min-width:40px;text-align:center;font-weight:700;font-size:20px}
-.warn{background:#fde9e5;border:1px solid var(--bad);padding:10px;border-radius:10px;margin-bottom:12px;font-size:13px}
-.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--card2);border:1px solid var(--acc);padding:10px 16px;border-radius:10px;z-index:9}
+:root{color-scheme:light;
+ --ink:#101a14;--paper:#f3f5f1;--sheet:#ffffff;--sheet2:#e8eee6;--line:#d3dad1;--mut:#58665d;
+ --yellow:#f2b705;--green:#0f7b45;--red:#c8321e;--blue:#2b5fa8;
+ --bg:var(--paper);--card:var(--sheet);--card2:var(--sheet2);--txt:var(--ink);--acc:var(--yellow);--ok:var(--green);--bad:var(--red)}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--txt);font:400 15.5px/1.5 "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,.hl,.v,.brand b{font-family:"Bricolage Grotesque","IBM Plex Sans",system-ui,sans-serif}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+
+.topbar{display:flex;align-items:center;gap:14px;padding:12px 20px;background:var(--bg);border-bottom:2px solid var(--ink);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+.brand{display:flex;flex-direction:column;line-height:1.1}.brand b{font-size:20px;font-weight:800;letter-spacing:-.01em}.brand span{font-size:12.5px;color:var(--mut)}
+.badge{font-size:12px;padding:2px 9px;border-radius:99px;background:var(--sheet2);color:var(--mut);border:1px solid var(--line)}
+.badge.on{background:#dcf2e4;color:var(--green);border-color:#b7e0c6}
+nav{display:flex;gap:2px;margin-left:auto}
+nav button{background:none;border:0;border-bottom:3px solid transparent;color:var(--mut);padding:8px 11px;cursor:pointer;font:500 14.5px "IBM Plex Sans",sans-serif;border-radius:0}
+nav button:hover{color:var(--ink)}
+nav button.act{color:var(--ink);border-bottom-color:var(--yellow);font-weight:600}
+
+main{padding:22px 20px 40px;max-width:1040px;margin:auto}
+h2{font-size:1.3rem;font-weight:700;letter-spacing:-.01em;margin:30px 0 12px}h2:first-child{margin-top:0}
+.sub{color:var(--mut);font-size:13.5px}.k{color:var(--mut);font-size:13.5px}
+.v{font-size:1.7rem;font-weight:700;margin-top:2px;line-height:1.15;letter-spacing:-.01em}
+.v.ok{color:var(--green)}.v.bad{color:var(--red)}.v.acc{color:var(--ink)}
+
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin-bottom:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px}
+.facts{display:grid;gap:22px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin:26px 0 8px}
+.facts>div{border-top:2px solid var(--ink);padding-top:8px}
+
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);font-size:14.5px;vertical-align:middle}
+th{color:var(--mut);font-weight:500;font-size:13px;border-bottom-color:var(--ink)}
+td.r,th.r{text-align:right}.tw{overflow-x:auto}
+summary{cursor:pointer}
+
+button{font-family:inherit}
+button.b,.btn{background:var(--yellow);color:var(--ink);border:2px solid var(--ink);border-radius:6px;padding:9px 16px;font-weight:700;cursor:pointer;font-size:14.5px}
+button.b:hover{background:#ffc928}
+button.g{background:var(--sheet);color:var(--ink);border:1.5px solid var(--ink)}
+button.d{background:none;color:var(--red);border:0;cursor:pointer;font-size:15px;padding:4px 8px}
+button.sm{padding:4px 10px;font-size:13.5px;border-radius:5px}
+input,select,textarea{background:var(--sheet);border:1.5px solid #b8c2b6;color:var(--ink);border-radius:6px;padding:9px 10px;font:inherit;font-size:15px;width:100%}
+input:focus,select:focus{border-color:var(--ink)}
+label{display:block;font-size:13.5px;color:var(--mut);margin-bottom:12px}label input,label select{margin-top:4px}
+.gear{display:none;margin-left:auto}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>label{flex:1 1 150px}.row.sp{justify-content:space-between}
+.form{display:grid;gap:0 14px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+code{background:var(--sheet2);padding:1px 5px;border-radius:4px;font-size:13px}
+
+.hero{padding:6px 0 10px}
+.hl{font-size:clamp(1.7rem,5.2vw,2.7rem);font-weight:800;line-height:1.08;letter-spacing:-.02em;margin:0 0 8px;max-width:20ch}
+.crates{display:grid;grid-template-columns:repeat(18,1fr);gap:4px;max-width:540px;margin:18px 0 12px}
+.crates i{aspect-ratio:1;border-radius:3px;display:block;animation:pop .32s cubic-bezier(.2,.8,.3,1.2) both;animation-delay:calc(var(--i)*5ms)}
+.crates .p{background:var(--green)}.crates .v2{background:var(--yellow)}.crates .f{background:var(--blue)}.crates .l{background:var(--red)}
+.crates .n{background:none;border:1.5px dashed #aab5a8}
+@keyframes pop{from{opacity:0;transform:scale(.3)}}
+.leg{display:flex;gap:6px 18px;flex-wrap:wrap;font-size:14px;color:var(--ink)}
+.leg b{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.leg .n{background:none;border:1.5px dashed #8d9a8b}
+
+.low{color:var(--red);font-weight:600}
+.tag{font-size:12.5px;padding:2px 8px;border-radius:4px;background:var(--sheet2)}
+.tag.in{color:var(--green)}.tag.out{color:var(--red)}.tag.adj{color:var(--blue)}
+.cas{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+.ctr{display:flex;align-items:center;gap:8px;margin-top:8px}.ctr span{min-width:44px;text-align:center;font:700 1.6rem "Bricolage Grotesque",sans-serif}
+.warn{background:#fdebe7;border-left:4px solid var(--red);padding:10px 14px;border-radius:4px;margin-bottom:14px;font-size:14px}
+.toast{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:6px;z-index:9;font-weight:500;max-width:90vw}
+.receipt{border-top:2px dashed var(--ink);border-bottom:2px dashed var(--ink);padding:14px 2px;margin-top:14px}
+.hist td:last-child{font-weight:600}
+
+@media (max-width:760px){
+ .topbar{padding:10px 14px;flex-wrap:nowrap;gap:8px}
+ .badge{font-size:11px;padding:2px 7px;white-space:nowrap}
+ .receipt{position:sticky;bottom:50px;background:var(--bg);z-index:4;padding:10px 4px}
+ nav{position:fixed;left:0;right:0;bottom:0;margin:0;background:var(--ink);justify-content:space-between;padding:0 4px;z-index:8;overflow-x:auto}
+ nav button{color:#c4cdc6;padding:13px 9px;font-size:13px;border-bottom:0;border-top:3px solid transparent;white-space:nowrap}
+ nav button.act{color:var(--yellow);border-top-color:var(--yellow)}
+ nav button[data-v=reglages]{display:none}
+ .gear{display:inline-block}
+ nav button{flex:1}
+ main{padding:16px 14px 90px}
+ th,td{padding:9px 5px;font-size:14px}
+}
+@media (prefers-reduced-motion:reduce){.crates i{animation:none}}
 </style>
 </head>
 <body>
-<header>
-  <h1>🍺 Bar des Voyageur</h1><span id="mode" class="badge"></span>
-  <nav id="nav"></nav>
-</header>
+<div class="topbar"><div class="brand"><b>Bar des Voyageurs</b><span>Nkolmesseng, Yaoundé</span></div><span id="mode" class="badge"></span><button class="gear g sm" id="gear" type="button">Réglages</button><nav id="nav" aria-label="Sections"></nav></div>
 <main id="app"></main>
 <script src="config.js"></script>
 <script>
@@ -237,10 +289,11 @@ function vFactures(){
 }
 
 /* ============ VUES ============ */
-const NAV=[['dashboard','Tableau de bord'],['stock','Stock'],['ventes','Ventes du jour'],['casiers','Casiers'],['factures','Factures'],['compta','Compta'],['reglages','Réglages']];
+const NAV=[['dashboard','Accueil'],['stock','Stock'],['ventes','Ventes'],['casiers','Casiers'],['factures','Factures'],['compta','Compta'],['reglages','Réglages']];
 function render(){
   $('#mode').textContent=useMongo?'● MongoDB':useSB?'● Supabase':'Mode local (démo)';$('#mode').className='badge'+(useSB||useMongo?' on':'');
   $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${view===k?'act':''}" data-v="${k}">${l}</button>`).join('');
+  $('#gear').onclick=()=>{view='reglages';render()};
   $('#nav').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
   $('#app').innerHTML=({dashboard:vDash,stock:vStock,ventes:vVentes,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
   bind();
@@ -254,20 +307,26 @@ function vDash(){
   const c=casierBreakdown(),m=monthOf(today());
   const rec=sumTx('recette',t=>monthOf(t.date)===m),dep=sumTx('depense',t=>monthOf(t.date)===m);
   const low=S.products.filter(p=>casiersPleins(p)<p.min_casiers);
-  const pct=n=>c.T?Math.max(0,n)/c.T*100:0;
-  return `${c.libre<0?`<div class="warn">⚠️ Les casiers comptés (${c.T-c.libre}) dépassent ton total (${c.T}). Vérifie l’onglet Casiers.</div>`:''}
-  <div class="grid">
-    <div class="card"><div class="k">Casiers (total)</div><div class="v acc">${c.T}</div><div class="sub">${c.pl} pleins · ${c.v} vides</div></div>
-    <div class="card"><div class="k">Valeur stock (achat)</div><div class="v">${eur(valeurStock())}</div><div class="sub">Vente potentielle ${eur(valeurVente())}</div></div>
-    <div class="card"><div class="k">Recettes du mois</div><div class="v ok">${eur(rec)}</div></div>
-    <div class="card"><div class="k">Dépenses du mois</div><div class="v bad">${eur(dep)}</div></div>
-    <div class="card"><div class="k">Résultat du mois</div><div class="v ${rec-dep>=0?'ok':'bad'}">${eur(rec-dep)}</div></div>
+  const pl=n=>n+' casier'+(n>1?'s':'');
+  const parts=[['p',c.pl],['v2',c.v],['f',c.f],['l',c.pe]];
+  let cells='',i=0;
+  for(const [cls,n] of parts)for(let k=0;k<n&&i<c.T;k++,i++)cells+=`<i class="${cls}" style="--i:${i}"></i>`;
+  for(;i<c.T;i++)cells+=`<i class="n" style="--i:${i}"></i>`;
+  return `${c.libre<0?`<div class="warn">Tu as compté ${c.T-c.libre} casiers pour un total de ${c.T}. Vérifie l’onglet Casiers.</div>`:''}
+  <section class="hero">
+    <p class="hl">${pl(c.pl)} plein${c.pl>1?'s':''} au bar, ${c.v} vide${c.v>1?'s':''} à rendre.</p>
+    <p class="sub">Ton parc compte ${c.T} casiers. ${c.f} sont chez le fournisseur, ${c.pe} perdus et ${Math.max(0,c.libre)} restent à localiser.</p>
+    <div class="crates" role="img" aria-label="${c.pl} pleins, ${c.v} vides, ${c.f} chez le fournisseur, ${c.pe} perdus, ${Math.max(0,c.libre)} non localisés">${cells}</div>
+    <div class="leg"><span><b style="background:var(--green)"></b>Pleins ${c.pl}</span><span><b style="background:var(--yellow)"></b>Vides ${c.v}</span><span><b style="background:var(--blue)"></b>Chez le fournisseur ${c.f}</span><span><b style="background:var(--red)"></b>Perdus ${c.pe}</span><span><b class="n"></b>Non localisés ${Math.max(0,c.libre)}</span></div>
+  </section>
+  <div class="facts">
+    <div><div class="k">Valeur du stock à l’achat</div><div class="v">${eur(valeurStock())}</div><div class="sub">${eur(valeurVente())} à la vente</div></div>
+    <div><div class="k">Recettes du mois</div><div class="v ok">${eur(rec)}</div></div>
+    <div><div class="k">Dépenses du mois</div><div class="v bad">${eur(dep)}</div></div>
+    <div><div class="k">Résultat du mois</div><div class="v ${rec-dep>=0?'ok':'bad'}">${eur(rec-dep)}</div></div>
   </div>
-  <div class="card"><h2>Répartition des ${c.T} casiers</h2>
-    <div class="bar"><i style="width:${pct(c.pl)}%;background:var(--ok)"></i><i style="width:${pct(c.v)}%;background:var(--acc)"></i><i style="width:${pct(c.f)}%;background:var(--blue)"></i><i style="width:${pct(c.pe)}%;background:var(--bad)"></i></div>
-    <div class="leg"><span><b style="background:var(--ok)"></b>Pleins ${c.pl}</span><span><b style="background:var(--acc)"></b>Vides au bar ${c.v}</span><span><b style="background:var(--blue)"></b>Chez fournisseur ${c.f}</span><span><b style="background:var(--bad)"></b>Perdus ${c.pe}</span><span><b style="background:var(--line)"></b>Non localisés ${Math.max(0,c.libre)}</span></div></div>
-  <h2>⚠️ Alertes stock bas</h2>
-  <div class="card">${low.length?`<table>${low.map(p=>`<tr><td>${esc(p.name)}</td><td class="r low">${casiersPleins(p).toFixed(1)} casiers</td><td class="r sub">seuil ${p.min_casiers}</td></tr>`).join('')}</table>`:'<span class="sub">Tout est OK ✅</span>'}</div>`;
+  <h2>À recommander</h2>
+  ${low.length?`<div class="card tw"><table>${low.map(p=>`<tr><td>${esc(p.name)}</td><td class="r low">${casiersPleins(p).toFixed(1)} casiers</td><td class="r sub">seuil ${p.min_casiers}</td></tr>`).join('')}</table></div>`:'<p class="sub">Rien à recommander pour l’instant.</p>'}`;
 }
 
 function vVentes(){
@@ -275,17 +334,17 @@ function vVentes(){
   const noPrice=S.products.filter(p=>!(p.sell_price_unit>0));
   const days={};S.transactions.filter(t=>t.category==='Ventes'&&String(t.label).startsWith('Fiche ventes')).forEach(t=>days[t.date]=(days[t.date]||0)+ +t.amount);
   const hist=Object.entries(days).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,14);
-  return `<h2>Fiche de ventes du jour</h2>
+  return `<h2>Fiche de ventes</h2>
   <form id="vf" class="card"><div class="row"><label style="margin:0">Date<input type="date" name="date" value="${today()}" style="width:160px"></label><label style="margin:0;flex:1">Filtrer<input id="vfilter" placeholder="Rechercher un produit…"></label></div>
-  <div class="tw" style="margin-top:10px"><table><tr><th>Produit</th><th class="r">En stock</th><th class="r">Prix</th><th class="r" style="width:110px">Vendu</th><th class="r">Total</th></tr>
-  ${P.map(p=>`<tr data-name="${esc(p.name.toLowerCase())}"><td>${esc(p.name)}</td><td class="r ${p.stock<=0?'low':'sub'}">${p.stock}</td><td class="r">${eur(p.sell_price_unit)}</td>
-  <td class="r"><input type="number" min="0" name="q_${p.id}" data-price="${p.sell_price_unit}" style="width:90px;text-align:right" placeholder="0"></td><td class="r sub" data-line>0</td></tr>`).join('')||'<tr><td colspan=5 class="sub">Aucun produit avec un prix de vente. Importe les factures puis applique la carte des prix (Réglages).</td></tr>'}</table></div>
-  <div class="row sp" style="margin-top:12px"><div><div class="k">Total ventes</div><div class="v acc" id="vtot">0 FCFA</div></div>
+  <div class="tw" style="margin-top:10px"><table><tr><th>Produit</th><th class="r">Vendu</th><th class="r">Total</th></tr>
+  ${P.map(p=>`<tr data-name="${esc(p.name.toLowerCase())}"><td>${esc(p.name)}<div class="sub">${eur(p.sell_price_unit)} · <span class="${p.stock<=0?'low':''}">${p.stock} en stock</span></div></td>
+  <td class="r"><input type="number" inputmode="numeric" min="0" name="q_${p.id}" data-price="${p.sell_price_unit}" style="width:84px;text-align:right" placeholder="0" aria-label="Quantité vendue de ${esc(p.name)}"></td><td class="r sub" data-line>0</td></tr>`).join('')||'<tr><td colspan=3 class="sub">Aucun produit avec un prix de vente. Importe les factures puis applique la carte des prix (Réglages).</td></tr>'}</table></div>
+  <div class="row sp receipt"><div><div class="k">Total des ventes</div><div class="v acc" id="vtot">0 FCFA</div></div>
   <label style="margin:0">Montant encaissé (facultatif)<input type="number" name="cash" id="vcash" style="width:180px"></label>
   <div><div class="k">Écart de caisse</div><div class="v" id="vgap">—</div></div></div>
-  <div style="margin-top:12px"><button class="b">Enregistrer la fiche</button> <span class="sub">Le stock baisse et une recette « Ventes » est ajoutée en compta.</span></div></form>
+  <div style="margin-top:12px"><button class="b">Enregistrer la fiche</button> <span class="sub">Le stock baisse, les casiers vidés sont comptés et la recette entre en compta.</span></div></form>
   ${noPrice.length?`<p class="sub">${noPrice.length} produit(s) sans prix de vente, non affichés : ${noPrice.slice(0,8).map(p=>esc(p.name)).join(', ')}${noPrice.length>8?'…':''}</p>`:''}
-  <h2>Ventes des derniers jours</h2><div class="card tw"><table>${hist.map(([d,t])=>`<tr><td>${d}</td><td class="r"><b>${eur(t)}</b></td></tr>`).join('')||'<tr><td class="sub">Aucune fiche enregistrée</td></tr>'}</table></div>`;
+  <h2>Derniers jours</h2><div class="card tw"><table class="hist">${hist.map(([d,t])=>`<tr><td>${d}</td><td class="r"><b>${eur(t)}</b></td></tr>`).join('')||'<tr><td class="sub">Aucune fiche enregistrée</td></tr>'}</table></div>`;
 }
 function vStock(){
   return `<div class="row sp"><h2>Produits</h2><button class="b" id="addP">+ Produit</button></div>

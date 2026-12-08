@@ -449,7 +449,7 @@ function vVentes(){
   return `<h2>Fiche de ventes</h2>
   <form id="vf" class="card"><div class="row"><label style="margin:0">Date<input type="date" name="date" value="${today()}" style="width:160px"></label><label style="margin:0;flex:1">Filtrer<input id="vfilter" placeholder="Rechercher un produit…"></label></div>
   <div class="tw" style="margin-top:10px"><table><tr><th>Produit</th><th class="r">Vendu</th><th class="r">Total</th></tr>
-  ${P.map(p=>`<tr data-name="${esc(p.name.toLowerCase())}"><td>${esc(p.name)}<div class="sub">${eur(p.sell_price_unit)} · <span class="${p.stock<=0?'low':''}">${stockFmt(p)} en stock</span></div></td>
+  ${P.map(p=>`<tr data-name="${esc(p.name.toLowerCase())}"><td>${esc(p.name)}<div class="sub">${eur(p.sell_price_unit)} la bouteille · <span class="${p.stock<=0?'low':''}">${p.stock} en stock</span></div></td>
   <td class="r"><input type="number" inputmode="numeric" min="0" name="q_${p.id}" data-price="${p.sell_price_unit}" style="width:84px;text-align:right" placeholder="0" aria-label="Quantité vendue de ${esc(p.name)}"></td><td class="r sub" data-line>0</td></tr>`).join('')||'<tr><td colspan=3 class="sub">Aucun produit avec un prix de vente. Importe les factures puis applique la carte des prix (Réglages).</td></tr>'}</table></div>
   <div class="row sp receipt"><div><div class="k">Total des ventes</div><div class="v acc" id="vtot">0 FCFA</div></div>
   <label style="margin:0">Montant encaissé (facultatif)<input type="number" name="cash" id="vcash" style="width:180px"></label>

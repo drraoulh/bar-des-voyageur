@@ -47,7 +47,7 @@ h2{font-size:16px;margin:20px 0 10px}h2:first-child{margin-top:0}
 <main id="app"></main>
 <script>
 /* ============ COUCHE DONNÉES : mock local OU Supabase ============ */
-const TABLES=['products','movements','transactions','casier_log','settings'];
+const TABLES=['products','movements','transactions','casier_log','invoices','settings'];
 const cfg=JSON.parse(localStorage.getItem('bdv_cfg')||'{}'); // {url,key}
 const useSB=!!(cfg.url&&cfg.key);
 const uid=()=>crypto.randomUUID();
@@ -72,10 +72,10 @@ const sb={
 const db=useSB?sb:mock;
 
 /* ============ ÉTAT ============ */
-let S={products:[],movements:[],transactions:[],casier_log:[],settings:{casiers_total:180,vides:0,fournisseur:0,perdus:0,consigne:0}};
+let S={products:[],movements:[],transactions:[],casier_log:[],invoices:[],settings:{casiers_total:180,vides:0,fournisseur:0,perdus:0,consigne:3600}};
 let view='dashboard';
 const today=()=>new Date().toISOString().slice(0,10);
-const eur=n=>(+n||0).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
+const eur=n=>Math.round(+n||0).toLocaleString('fr-FR')+' FCFA';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=s=>document.querySelector(s);
 function toast(m){const e=document.createElement('div');e.className='toast';e.textContent=m;document.body.append(e);setTimeout(()=>e.remove(),2500)}
@@ -87,32 +87,76 @@ async function load(){
       if(t==='settings'){rows.forEach(r=>S.settings[r.key]=r.value)}else S[t]=rows;
     }
   }catch(e){alert('Erreur base de données : '+e.message+'\n\nRetour au mode local.');localStorage.removeItem('bdv_cfg');location.reload();return}
-  if(!useSB&&!S.products.length&&!localStorage.getItem('bdv_seeded'))await seed();
   render();
-}
-async function seed(){
-  const P=[['Kronenbourg 25cl','Bière',24,17,1.5,240],['Heineken 25cl','Bière',24,22,2,120],['Coca-Cola 33cl','Soft',24,16,2,96],['Perrier 33cl','Soft',24,15,2,48],['Jus d’orange 25cl','Soft',24,18,2.5,24]];
-  for(const [name,category,u,b,s,stock] of P){const p={id:uid(),name,category,units_per_casier:u,buy_price_casier:b,sell_price_unit:s,stock,min_casiers:2};S.products.push(p);await db.insert('products',p)}
-  localStorage.setItem('bdv_seeded','1');
 }
 async function setSetting(k,v){S.settings[k]=v;await db.upsert('settings',{key:k,value:v},'key')}
 async function logCasier(field,delta,note){const r={id:uid(),date:today(),field,delta,note:note||''};S.casier_log.unshift(r);await db.insert('casier_log',r)}
 
 /* ============ CALCULS ============ */
 const casiersPleins=p=>p.stock/p.units_per_casier;
-const totalPleins=()=>S.products.reduce((a,p)=>a+Math.floor(casiersPleins(p)),0);
+const isCasier=p=>!p.pack||/^C|C$/.test(p.pack);
+const totalPleins=()=>S.products.filter(isCasier).reduce((a,p)=>a+Math.floor(casiersPleins(p)),0);
 const valeurStock=()=>S.products.reduce((a,p)=>a+casiersPleins(p)*p.buy_price_casier,0);
 const valeurVente=()=>S.products.reduce((a,p)=>a+p.stock*p.sell_price_unit,0);
 const monthOf=d=>d.slice(0,7);
 const sumTx=(kind,pred=()=>true)=>S.transactions.filter(t=>t.kind===kind&&pred(t)).reduce((a,t)=>a+ +t.amount,0);
 
+
+/* ============ FACTURES FOURNISSEUR (OMB'S SARL) ============ */
+// [n°, date, vendeur, lignes[[code,qté,conditionnement,total TTC]], liquide TTC, frais enlèvement TTC, net à payer, casiers consignés, ristourne, paiement]
+const OMB=[
+['DV-C1C07004/16475/25','2025-10-01','ZOGO ONGOLO',[['EXP65C',5,'C12',35276],['MUT65C',5,'C12',35276],['DOP65C',10,'C12',70551],['BWC50C',5,'C12',34296],['TPP10P',3,'P06',7643],['TPG10P',5,'P06',12738],['TPA10P',4,'P06',10191],['DJC10P',4,'P06',13777]],219748,15000,234748,25,null,''],
+['DV-C1C07004/18330/26','2026-01-10','ZOGO ONGOLO',[['EXP65C',15,'C12',105827],['DOB65C',5,'C12',37970],['ISE65C',10,'C12',81330],['WCO10P',1,'P06',3150],['DJC10P',4,'P06',13777]],242055,18000,260055,30,null,'Orange Money'],
+['DV-C1C07004/18467/26','2026-01-17','ZOGO ONGOLO',[['EXP65C',15,'C12',105827],['CHC50C',5,'C12',31969],['ISE65C',5,'C12',40665]],178461,15000,193461,25,7950.5,'Orange Money'],
+['DV-C1C07004/18933/26','2026-02-11','ZOGO ONGOLO',[['MUT65C',5,'C12',35276],['EXP65C',5,'C12',35276],['CAS65C',5,'C12',35276],['CMS50C',5,'C12',34908],['DOP65C',5,'C12',35276],['HEI33V',5,'B24',98478],['DJC10P',2,'P06',6889],['VIT15P',2,'P15',2352],['YOU10P',1,'P06',3150],['CHC50C',1,'C12',6394]],293273,15600,308873,26,8574.9,'Mobile Money'],
+['DV-C1C07004/19122/26','2026-02-21','ZOGO ONGOLO',[['BFL50C',5,'C12',31969],['EXP65C',5,'C12',35276],['MUT65C',5,'C12',35276],['CAS65C',5,'C12',35276],['BWC50C',10,'C12',68592],['VIT15P',1,'P15',1176]],207563,18000,225563,30,9540.7,'Orange Money'],
+['DV-C1C07004/19452/26','2026-03-11','ZOGO ONGOLO',[['MUT65C',5,'C12',35276],['BFL50C',5,'C12',31969],['BWC50C',6,'C12',41155],['EXP65C',10,'C12',70551],['DOB65C',1,'C12',7594],['VIT15P',2,'P15',2352],['BFT50C',3,'C12',19181]],208077,18000,226077,30,9540.7,'Mobile Money'],
+['DV-C1C07004/19569/26','2026-03-18','ZOGO ONGOLO',[['EXP65C',2,'C12',14110],['CAS65C',5,'C12',35276],['BWC50C',5,'C12',34296],['DOP65C',10,'C12',70551],['VIT15P',2,'P15',2352],['VIT10J',2,'J10',1863]],158447,13200,171647,22,6996.5,'Orange Money'],
+['DV-C1C07004/21111/26','2026-06-17','ZOGO ONGOLO',[['BFL50C',5,'C12',31969],['CMS50C',5,'C12',34908],['EXP65C',5,'C12',35276],['CAS65C',10,'C12',70551],['DOP65C',7,'C12',49386],['BWC50C',3,'C12',20577],['VIT15P',1,'P15',1176]],243843,21000,264843,35,11130,'Orange Money'],
+['DV-C1C07004/21478/26','2026-07-08','ZOGO ONGOLO',[['CHC50C',5,'C12',31969],['BFT50C',5,'C12',31969],['EXP65C',10,'C12',70551],['CAS65C',10,'C12',70551],['DOB65C',2,'C12',14110],['ISE65C',5,'C12',40665],['BWC50C',5,'C12',34296],['MNY65C',10,'C12',52914],['DOP65C',10,'C12',70551]],417576,37200,454776,62,19717,'Orange Money'],
+['DV-C1C07004/21954/26','2026-08-05','ZOGO ONGOLO',[['EXP65C',10,'C12',70551],['CAS65C',5,'C12',35276],['ISE65C',5,'C12',40665],['DOP65C',5,'C12',35276],['BGT50C',10,'C12',68592],['IMS50C',1,'C12',3038],['TPA10P',1,'P06',2548],['VIT05P',1,'P12',1470],['MNY65C',5,'C12',26457],['WCO10P',1,'P06',3150]],287021,24000,311021,41,13129,'Mobile Money'],
+['DV-C1C08005/01178/26','2026-08-15','PROSPERE MOUKET',[['EXP65C',5,'C12',35276],['BFL50C',3,'C12',19181],['DOP65C',5,'C12',35276],['BGT50C',2,'C12',13718],['ISE65C',2,'C12',16266],['MNY65C',3,'C12',15874],['VIT15P',2,'P15',2352],['BWC50C',3,'C12',20577],['BFT50C',2,'C12',12787]],171307,15000,186307,25,15901,'Orange Money'],
+['DV-C1C07004/2281/26','2026-10-07','ZOGO ONGOLO',[['EXP65C',10,'C12',70551],['MUT65C',5,'C12',35276],['BFT50C',2,'C12',12787],['BWC50C',5,'C12',34296],['BGT50C',5,'C12',34296],['TCI10P',1,'P06',1673]],188879,16200,205079,27,8586.6,'Orange Money']
+];
+const packN=p=>+(String(p).match(/\d+/)||[12])[0];
+async function importOMB(addStock){
+  let n=0;
+  for(const [num,date,vendeur,lines,ttc,frais,net,consigne,ristourne,pay] of OMB){
+    if(S.invoices.some(i=>i.number===num))continue;
+    const inv={id:uid(),number:num,date,vendor:"OMB'S SARL",seller:vendeur,lines,liquide_ttc:ttc,frais,net,consigne_casiers:consigne,ristourne,payment:pay};
+    S.invoices.push(inv);await db.insert('invoices',inv);
+    for(const [code,qty,pack,pt] of lines){
+      let p=S.products.find(x=>x.code===code);
+      const pu=Math.round(pt/qty);
+      if(!p){p={id:uid(),code,name:code,category:pack==='C12'?'Bière':'Boisson',pack,units_per_casier:packN(pack),buy_price_casier:pu,sell_price_unit:0,stock:0,min_casiers:2};S.products.push(p);await db.insert('products',p)}
+      else if(date>=(p._last||'')){p._last=date;if(p.buy_price_casier!==pu){p.buy_price_casier=pu;await db.update('products',p.id,{buy_price_casier:pu})}}
+      if(addStock){const d=qty*p.units_per_casier;p.stock+=d;await db.update('products',p.id,{stock:p.stock});
+        const m={id:uid(),date,product_id:p.id,product_name:p.name,type:'entree',qty:d,note:'Facture '+num};S.movements.push(m);await db.insert('movements',m)}
+    }
+    await addTx({date,kind:'depense',category:'Achats stock',label:'Facture '+num,amount:ttc});
+    await addTx({date,kind:'depense',category:"Frais d'enlèvement",label:'Facture '+num,amount:frais});
+    n++;
+  }
+  return n;
+}
+function vFactures(){
+  const I=S.invoices.slice().sort((a,b)=>b.date.localeCompare(a.date));
+  const sum=k=>I.reduce((a,i)=>a+(+i[k]||0),0);
+  const nb=i=>i.lines.reduce((a,l)=>a+l[1],0);
+  return `<div class="row sp"><h2>Factures fournisseur</h2>${I.length<OMB.length?`<button class="b" id="impOMB">Importer les ${OMB.length} factures OMB'S</button>`:''}</div>
+  <div class="grid"><div class="card"><div class="k">Factures</div><div class="v">${I.length}</div></div><div class="card"><div class="k">Total payé</div><div class="v bad">${eur(sum('net'))}</div><div class="sub">liquide + enlèvement</div></div>
+  <div class="card"><div class="k">Ristournes acquises</div><div class="v ok">${eur(sum('ristourne'))}</div></div><div class="card"><div class="k">Casiers consignés</div><div class="v acc">${sum('consigne_casiers')}</div><div class="sub">échangés contre vides (solde 0)</div></div></div>
+  <div class="card tw"><table><tr><th>Date</th><th>N°</th><th>Vendeur</th><th class="r">Colis</th><th class="r">Liquide TTC</th><th class="r">Enlèvement</th><th class="r">Net payé</th><th class="r">Ristourne</th><th>Paiement</th></tr>
+  ${I.map(i=>`<tr><td>${i.date}</td><td><details><summary>${esc(i.number.replace('DV-',''))}</summary><div class="sub">${i.lines.map(l=>`${esc(l[0])} × ${l[1]} ${esc(l[2])} = ${eur(l[3])}`).join('<br>')}</div></details></td><td>${esc(i.seller)}</td><td class="r">${nb(i)}</td><td class="r">${eur(i.liquide_ttc)}</td><td class="r">${eur(i.frais)}</td><td class="r"><b>${eur(i.net)}</b></td><td class="r">${i.ristourne?eur(i.ristourne):'—'}</td><td class="sub">${esc(i.payment)}</td></tr>`).join('')||'<tr><td colspan=9 class="sub">Aucune facture. Clique sur Importer.</td></tr>'}</table></div>`;
+}
+
 /* ============ VUES ============ */
-const NAV=[['dashboard','Tableau de bord'],['stock','Stock'],['casiers','Casiers'],['compta','Compta'],['reglages','Réglages']];
+const NAV=[['dashboard','Tableau de bord'],['stock','Stock'],['casiers','Casiers'],['factures','Factures'],['compta','Compta'],['reglages','Réglages']];
 function render(){
   $('#mode').textContent=useSB?'● Supabase':'Mode local (démo)';$('#mode').className='badge'+(useSB?' on':'');
   $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${view===k?'act':''}" data-v="${k}">${l}</button>`).join('');
   $('#nav').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
-  $('#app').innerHTML=({dashboard:vDash,stock:vStock,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
+  $('#app').innerHTML=({dashboard:vDash,stock:vStock,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
   bind();
 }
 function casierBreakdown(){
@@ -160,7 +204,7 @@ function vCasiers(){
     ${ctr('perdus','Perdus / cassés',c.pe,'à racheter')}
     <div class="card"><div class="k">Non localisés</div><div class="v ${c.libre<0?'bad':'acc'}">${c.libre}</div><div class="sub">total − pleins − vides − fournisseur − perdus</div></div>
   </div>
-  <h2>Consigne</h2><div class="card"><div class="row">Valeur de consigne par casier : <input id="consigne" type="number" step="0.5" value="${s.consigne}" style="width:100px"> € <span class="sub">→ capital immobilisé : ${eur(c.T*s.consigne)}</span></div></div>
+  <h2>Consigne</h2><div class="card"><div class="row">Consigne par casier : <input id="consigne" type="number" step="100" value="${s.consigne}" style="width:110px"> FCFA <span class="sub">→ capital immobilisé : ${eur(c.T*s.consigne)}</span></div></div>
   <h2>Historique</h2><div class="card tw"><table>${S.casier_log.slice(0,25).map(l=>`<tr><td>${l.date}</td><td>${l.field}</td><td class="r">${l.delta>0?'+':''}${l.delta}</td><td class="sub">${esc(l.note)}</td></tr>`).join('')||'<tr><td class="sub">Rien pour l’instant</td></tr>'}</table></div>`;
 }
 function vCompta(){
@@ -171,7 +215,7 @@ function vCompta(){
     <label>Type<select name="kind"><option value="recette">Recette</option><option value="depense">Dépense</option></select></label>
     <label>Catégorie<input name="category" list="cats" placeholder="Ventes, Achats, Loyer…" required><datalist id="cats"><option>Ventes<option>Achats stock<option>Loyer<option>Salaires<option>Électricité<option>Matériel<option>Autre</datalist></label>
     <label>Libellé<input name="label"></label>
-    <label>Montant (€)<input type="number" step="0.01" name="amount" required></label>
+    <label>Montant (FCFA)<input type="number" step="1" name="amount" required></label>
   </div><button class="b">Ajouter</button></form>
   <h2>Bilan par mois</h2><div class="card tw"><table><tr><th>Mois</th><th class="r">Recettes</th><th class="r">Dépenses</th><th class="r">Résultat</th></tr>
   ${months.map(m=>{const r=sumTx('recette',t=>monthOf(t.date)===m),d=sumTx('depense',t=>monthOf(t.date)===m);return `<tr><td>${m}</td><td class="r">${eur(r)}</td><td class="r">${eur(d)}</td><td class="r ${r-d>=0?'':'low'}">${eur(r-d)}</td></tr>`}).join('')||'<tr><td colspan=4 class="sub">Aucune opération</td></tr>'}</table></div>
@@ -184,6 +228,7 @@ function vReglages(){
   <label>Supabase URL<input id="sbu" placeholder="https://xxxx.supabase.co" value="${esc(cfg.url||'')}"></label>
   <label>Clé anon / publishable<input id="sbk" value="${esc(cfg.key||'')}"></label>
   <div class="row"><button class="b" id="sbsave">Connecter</button>${useSB?'<button class="g btn" id="sboff">Revenir en local</button>':''}</div></div>
+  <h2>Import des factures</h2><div class="card"><p class="sub">Crée les produits (par code), les dépenses « Achats stock » et « Frais d’enlèvement » pour chaque facture.</p><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="addStock" style="width:auto;margin:0"> Ajouter aussi les quantités au stock (sinon fais un inventaire)</label><button class="b" id="impOMB2">Importer les factures OMB'S</button></div>
   <h2>Export</h2><div class="card row"><button class="g btn" id="expj">Sauvegarde JSON</button><button class="g btn" id="expc">Transactions CSV</button></div>
   ${useSB?'':`<h2>Zone dangereuse</h2><div class="card"><button class="d" id="reset">Tout effacer (mode local)</button></div>`}`;
 }
@@ -194,9 +239,11 @@ function prodForm(p={}){
   modal(`<form id="pf"><div class="form">
   <label>Nom<input name="name" value="${esc(p.name||'')}" required></label>
   <label>Catégorie<select name="category">${['Bière','Soft','Vin','Spiritueux','Autre'].map(c=>`<option ${p.category===c?'selected':''}>${c}</option>`).join('')}</select></label>
-  <label>Unités / casier<input type="number" name="units_per_casier" value="${p.units_per_casier||24}" required></label>
-  <label>Prix achat / casier (€)<input type="number" step="0.01" name="buy_price_casier" value="${p.buy_price_casier??''}" required></label>
-  <label>Prix vente / unité (€)<input type="number" step="0.01" name="sell_price_unit" value="${p.sell_price_unit??''}" required></label>
+  <label>Code<input name="code" value="${esc(p.code||'')}"></label>
+  <label>Conditionnement (C12, P06…)<input name="pack" value="${esc(p.pack||'C12')}"></label>
+  <label>Unités / casier<input type="number" name="units_per_casier" value="${p.units_per_casier||12}" required></label>
+  <label>Prix achat / casier (FCFA)<input type="number" step="1" name="buy_price_casier" value="${p.buy_price_casier??''}" required></label>
+  <label>Prix vente / unité (FCFA)<input type="number" step="1" name="sell_price_unit" value="${p.sell_price_unit??''}" required></label>
   <label>Seuil alerte (casiers)<input type="number" step="0.5" name="min_casiers" value="${p.min_casiers??2}"></label>
   ${p.id?'':`<label>Stock initial (unités)<input type="number" name="stock" value="0"></label>`}
   </div><button class="b">Enregistrer</button> <button type="button" class="g btn" onclick="$('#modal').innerHTML=''">Annuler</button></form>`);
@@ -219,13 +266,14 @@ function mvForm(p){
     if(p.stock+delta<0&&!confirm('Le stock deviendrait négatif. Continuer ?'))return;
     p.stock+=delta;await db.update('products',p.id,{stock:p.stock});
     const m={id:uid(),date:f.date,product_id:p.id,product_name:p.name,type:f.type,qty:delta,note:f.note};S.movements.push(m);await db.insert('movements',m);
-    if(f.compta&&f.type==='entree'){await addTx({date:f.date,kind:'depense',category:'Achats stock',label:`${p.name} x${units/p.units_per_casier} casiers`,amount:+(units/p.units_per_casier*p.buy_price_casier).toFixed(2)})}
-    if(f.compta&&f.type==='vente'){await addTx({date:f.date,kind:'recette',category:'Ventes',label:`${p.name} x${units}`,amount:+(units*p.sell_price_unit).toFixed(2)})}
+    if(f.compta&&f.type==='entree'){await addTx({date:f.date,kind:'depense',category:'Achats stock',label:`${p.name} x${units/p.units_per_casier} casiers`,amount:+(units/p.units_per_casier*p.buy_price_casier).toFixed(0)})}
+    if(f.compta&&f.type==='vente'){await addTx({date:f.date,kind:'recette',category:'Ventes',label:`${p.name} x${units}`,amount:+(units*p.sell_price_unit).toFixed(0)})}
     render();toast('Mouvement enregistré')};
 }
 async function addTx(t){const r={id:uid(),...t};S.transactions.push(r);await db.insert('transactions',r)}
 function bind(){
   const q=s=>document.querySelectorAll(s);
+  for(const id of ['impOMB','impOMB2'])$('#'+id)&&($('#'+id).onclick=async()=>{const n=await importOMB($('#addStock')?.checked);toast(n+' facture(s) importée(s)');view='factures';render()});
   $('#addP')&&($('#addP').onclick=()=>prodForm());
   q('[data-edit]').forEach(b=>b.onclick=()=>prodForm(S.products.find(p=>p.id===b.dataset.edit)));
   q('[data-mv]').forEach(b=>b.onclick=()=>mvForm(S.products.find(p=>p.id===b.dataset.mv)));

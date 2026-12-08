@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bar des Voyageur — Stock & Compta</title>
 <style>
-:root{--bg:#14110f;--card:#1f1a17;--card2:#2a231f;--line:#3a312b;--txt:#f3ebe2;--mut:#a89b8d;--acc:#e8a33d;--ok:#5cbf7a;--bad:#e5604f;--blue:#5aa9e6}
+:root{color-scheme:light;--bg:#f6f2eb;--card:#ffffff;--card2:#efe9df;--line:#ddd4c6;--txt:#2b2118;--mut:#74685b;--acc:#b86e00;--ok:#23824a;--bad:#c2402e;--blue:#2a74b5}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.4 system-ui,sans-serif}
 header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;flex-wrap:wrap}
 h1{font-size:18px;margin:0;color:var(--acc)}.badge{font-size:11px;padding:2px 8px;border-radius:99px;background:var(--card2);color:var(--mut)}
-.badge.on{background:#1d3a28;color:var(--ok)}
+.badge.on{background:#dcf2e4;color:var(--ok)}
 nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}nav button{background:none;border:0;color:var(--mut);padding:8px 12px;border-radius:8px;cursor:pointer;font-size:14px}
 nav button.act{background:var(--card2);color:var(--acc)}
 main{padding:16px;max-width:1100px;margin:auto}
@@ -20,7 +20,7 @@ main{padding:16px;max-width:1100px;margin:auto}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);font-size:14px}
 th{color:var(--mut);font-weight:500;font-size:12px}td.r,th.r{text-align:right}
 .tw{overflow-x:auto}
-button.b,.btn{background:var(--acc);color:#1a1209;border:0;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:14px}
+button.b,.btn{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;font-size:14px}
 button.g{background:var(--card2);color:var(--txt);border:1px solid var(--line)}button.d{background:none;color:var(--bad);border:0;cursor:pointer}
 button.sm{padding:4px 10px;font-size:13px}
 input,select,textarea{background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:8px;font-size:14px;width:100%}
@@ -35,7 +35,7 @@ h2{font-size:16px;margin:20px 0 10px}h2:first-child{margin-top:0}
 .tag.in{color:var(--ok)}.tag.out{color:var(--bad)}.tag.adj{color:var(--blue)}
 .cas{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
 .ctr{display:flex;align-items:center;gap:8px;margin-top:8px}.ctr span{min-width:40px;text-align:center;font-weight:700;font-size:20px}
-.warn{background:#3a2218;border:1px solid var(--bad);padding:10px;border-radius:10px;margin-bottom:12px;font-size:13px}
+.warn{background:#fde9e5;border:1px solid var(--bad);padding:10px;border-radius:10px;margin-bottom:12px;font-size:13px}
 .toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--card2);border:1px solid var(--acc);padding:10px 16px;border-radius:10px;z-index:9}
 </style>
 </head>
@@ -52,11 +52,6 @@ const TABLES=['products','movements','transactions','casier_log','invoices','set
 const cfg=JSON.parse(localStorage.getItem('bdv_cfg')||'null')||window.BDV_DEFAULT||{}; // {type,url,key|token}
 const useMongo=cfg.type==='mongo'&&!!(cfg.url&&cfg.token);
 const useSB=!useMongo&&cfg.type!=='local'&&!!(cfg.url&&cfg.key);
-let session=JSON.parse(localStorage.getItem('bdv_sess')||'null');
-const saveSess=x=>{session=x;x?localStorage.setItem('bdv_sess',JSON.stringify(x)):localStorage.removeItem('bdv_sess')};
-const authCall=async(path,body)=>{const r=await fetch(cfg.url.replace(/\/$/,'')+'/auth/v1/'+path,{method:'POST',headers:{apikey:cfg.key,'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.msg||j.error_description||j.message||'Erreur '+r.status);return j};
-const toSess=j=>({access_token:j.access_token,refresh_token:j.refresh_token,email:(j.user&&j.user.email)||(session&&session.email)||''});
-async function refreshSess(){if(!session||!session.refresh_token)return false;try{const j=await authCall('token?grant_type=refresh_token',{refresh_token:session.refresh_token});saveSess(toSess(j));return true}catch(e){saveSess(null);return false}}
 const uid=()=>crypto.randomUUID();
 const mock={
   _g(t){return JSON.parse(localStorage.getItem('bdv_'+t)||'[]')},_s(t,d){localStorage.setItem('bdv_'+t,JSON.stringify(d))},
@@ -67,10 +62,9 @@ const mock={
   async remove(t,id,pk='id'){this._s(t,this._g(t).filter(x=>x[pk]!==id))}
 };
 const sb={
-  async _f(path,opt={},retry=true){
-    const r=await fetch(cfg.url.replace(/\/$/,'')+'/rest/v1/'+path,{...opt,headers:{apikey:cfg.key,Authorization:'Bearer '+((session&&session.access_token)||cfg.key),'Content-Type':'application/json',Prefer:'return=representation,resolution=merge-duplicates',...(opt.headers||{})}});
-    if(r.status===401&&retry&&await refreshSess())return this._f(path,opt,false);
-    if(!r.ok){if(r.status===401)throw new Error('AUTH');throw new Error(await r.text())}const t=await r.text();return t?JSON.parse(t):null},
+  async _f(path,opt={}){
+    const r=await fetch(cfg.url.replace(/\/$/,'')+'/rest/v1/'+path,{...opt,headers:{apikey:cfg.key,Authorization:'Bearer '+cfg.key,'Content-Type':'application/json',Prefer:'return=representation,resolution=merge-duplicates',...(opt.headers||{})}});
+    if(!r.ok)throw new Error(await r.text());const t=await r.text();return t?JSON.parse(t):null},
   list(t){return this._f(t+'?select=*&limit=10000')},
   async insert(t,r){await this._f(t,{method:'POST',body:JSON.stringify(r)});return r},
   update(t,id,p,pk='id'){return this._f(`${t}?${pk}=eq.${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify(p)})},
@@ -99,14 +93,12 @@ const $=s=>document.querySelector(s);
 function toast(m){const e=document.createElement('div');e.className='toast';e.textContent=m;document.body.append(e);setTimeout(()=>e.remove(),2500)}
 
 async function load(){
-  if(useSB&&!session){render();return}
   try{
-    if(useSB){const st=await db.list('staff');if(!st.length){S.denied=true;render();return}S.denied=false;S.staff=st}
     for(const t of TABLES){
       const rows=await db.list(t);
       if(t==='settings'){rows.forEach(r=>S.settings[r.key]=r.value)}else S[t]=rows;
     }
-  }catch(e){if(useSB&&e.message==='AUTH'){saveSess(null);render();return}alert('Erreur base de données : '+e.message+'\n\nRetour au mode local.');localStorage.setItem('bdv_cfg',JSON.stringify({type:'local'}));location.reload();return}
+  }catch(e){alert('Erreur base de données : '+e.message+'\n\nRetour au mode local.');localStorage.setItem('bdv_cfg',JSON.stringify({type:'local'}));location.reload();return}
   render();
 }
 async function setSetting(k,v){S.settings[k]=v;await db.upsert('settings',{key:k,value:v},'key')}
@@ -250,8 +242,6 @@ function render(){
   $('#mode').textContent=useMongo?'● MongoDB':useSB?'● Supabase':'Mode local (démo)';$('#mode').className='badge'+(useSB||useMongo?' on':'');
   $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${view===k?'act':''}" data-v="${k}">${l}</button>`).join('');
   $('#nav').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
-  if(useSB&&!session){$('#nav').innerHTML='';$('#app').innerHTML=vLogin();bindLogin();return}
-  if(useSB&&S.denied){$('#nav').innerHTML='';$('#app').innerHTML=vDenied();$('#logout2').onclick=()=>{saveSess(null);location.reload()};return}
   $('#app').innerHTML=({dashboard:vDash,stock:vStock,ventes:vVentes,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
   bind();
 }
@@ -260,17 +250,6 @@ function casierBreakdown(){
   return {T,pl,v,f,pe,libre:T-pl-v-f-pe};
 }
 
-function vLogin(){return `<div class="card" style="max-width:380px;margin:40px auto"><h2>Connexion</h2><p class="sub">Accès réservé au personnel du bar.</p>
-  <form id="lf"><label>Email<input type="email" name="email" required autocomplete="username"></label><label>Mot de passe<input type="password" name="password" minlength="6" required autocomplete="current-password"></label>
-  <div id="lmsg" class="sub" style="margin-bottom:10px"></div><div class="row"><button class="b" name="act" value="in">Se connecter</button><button class="g btn" name="act" value="up" formnovalidate>Créer un compte</button></div></form>
-  <p class="sub" style="margin-top:12px">Le premier compte créé devient administrateur. Les suivants doivent être ajoutés dans Réglages → Personnel.</p></div>`}
-function vDenied(){return `<div class="card" style="max-width:420px;margin:40px auto"><h2>Compte non autorisé</h2><p>Connecté en tant que <b>${esc(session.email)}</b>, mais cet email n’est pas dans la liste du personnel.</p><p class="sub">Demande à l’administrateur de t’ajouter (Réglages → Personnel).</p><button class="g btn" id="logout2">Se déconnecter</button></div>`}
-function bindLogin(){
-  $('#lf').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),act=e.submitter&&e.submitter.value;const email=f.get('email').trim(),password=f.get('password');const m=$('#lmsg');m.textContent='…';
-    try{
-      if(act==='up'){const j=await authCall('signup',{email,password});if(j.access_token){saveSess(toSess(j));location.reload();return}m.textContent='Compte créé. Vérifie ta boîte mail pour confirmer, puis connecte-toi.';return}
-      const j=await authCall('token?grant_type=password',{email,password});saveSess(toSess(j));location.reload()
-    }catch(err){m.textContent=err.message;m.style.color='var(--bad)'}}}
 function vDash(){
   const c=casierBreakdown(),m=monthOf(today());
   const rec=sumTx('recette',t=>monthOf(t.date)===m),dep=sumTx('depense',t=>monthOf(t.date)===m);
@@ -359,7 +338,6 @@ function vReglages(){
   <label>Token (APP_TOKEN défini sur Vercel)<input id="mgt" type="password" value="${esc(cfg.token||'')}"></label>
   <button class="b" id="mgsave">Connecter MongoDB</button></div>
   ${useSB||useMongo?'<h2>Migration</h2><div class="card"><p class="sub">Copie les données saisies en mode local (stockage du navigateur) vers la base connectée. Les doublons sont écrasés, rien n’est supprimé.</p><button class="b" id="migrate">Envoyer les données locales vers la base</button></div>':''}
-  ${useSB?`<h2>Personnel autorisé</h2><div class="card"><p class="sub">Connecté : <b>${esc(session&&session.email)}</b> <button class="g btn sm" id="logout">Se déconnecter</button></p><table>${(S.staff||[]).map(x=>`<tr><td>${esc(x.email)}</td><td class="r"><button class="d" data-delstaff="${esc(x.email)}">✕</button></td></tr>`).join('')}</table><div class="row" style="margin-top:10px"><input id="newstaff" type="email" placeholder="email à autoriser" style="max-width:260px"><button class="b" id="addstaff">Ajouter</button></div><p class="sub">La personne crée d’abord son compte sur l’écran de connexion, puis tu l’ajoutes ici.</p></div>`:''}
   <h2>Import des factures</h2><div class="card"><p class="sub">Crée les produits (par code), les dépenses « Achats stock » et « Frais d’enlèvement » pour chaque facture.</p><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="addStock" style="width:auto;margin:0"> Ajouter aussi les quantités au stock (sinon fais un inventaire)</label><button class="b" id="impOMB2">Importer les factures OMB'S</button></div>
   <h2>Carte des prix</h2><div class="card"><p class="sub">Applique les noms et prix de vente de la carte du bar (33 Export 750, Heineken 1 000, Isenbeck 900, Manyan 600, TOP 500…) aux produits reconnus par leur code.</p><button class="b" id="applyPrix">Appliquer la carte des prix</button></div>
   <h2>Export</h2><div class="card row"><button class="g btn" id="expj">Sauvegarde JSON</button><button class="g btn" id="expc">Transactions CSV</button></div>
@@ -424,9 +402,6 @@ function bind(){
       const gap=f.cash!==''?` (encaissé ${eur(+f.cash)}, écart ${eur(+f.cash-total)})`:'';
       await addTx({date:f.date,kind:'recette',category:'Ventes',label:'Fiche ventes '+f.date+gap,amount:total});
       render();toast('Fiche enregistrée : '+eur(total)+(vides?' · +'+vides+' casier(s) vide(s)':''))}}
-  $('#logout')&&($('#logout').onclick=()=>{saveSess(null);location.reload()});
-  $('#addstaff')&&($('#addstaff').onclick=async()=>{const em=$('#newstaff').value.trim().toLowerCase();if(!em)return;try{await db.insert('staff',{email:em});S.staff.push({email:em});render();toast('Ajouté')}catch(e){alert(e.message)}});
-  document.querySelectorAll('[data-delstaff]').forEach(b=>b.onclick=async()=>{if(S.staff.length<2)return alert('Il faut garder au moins une personne.');if(!confirm('Retirer '+b.dataset.delstaff+' ?'))return;await db.remove('staff',b.dataset.delstaff,'email');S.staff=S.staff.filter(x=>x.email!==b.dataset.delstaff);render()});
   $('#applyPrix')&&($('#applyPrix').onclick=async()=>{const n=await applyPrix();toast(n+' produit(s) mis à jour');view='stock';render()});
   $('#addP')&&($('#addP').onclick=()=>prodForm());
   q('[data-edit]').forEach(b=>b.onclick=()=>prodForm(S.products.find(p=>p.id===b.dataset.edit)));

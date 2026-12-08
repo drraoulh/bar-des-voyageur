@@ -5,7 +5,7 @@
 //   MONGODB_DB   → (optionnel) nom de la base, défaut "bar_des_voyageur"
 import { MongoClient } from 'mongodb';
 
-const TABLES = new Set(['products', 'movements', 'transactions', 'casier_log', 'invoices', 'settings']);
+const TABLES = new Set(['products', 'movements', 'transactions', 'casier_log', 'invoices', 'debts', 'settings']);
 const KEYS = new Set(['id', 'key']);
 let client;
 async function db() {

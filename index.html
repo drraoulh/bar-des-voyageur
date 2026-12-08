@@ -85,22 +85,41 @@ code{background:var(--sheet2);padding:1px 5px;border-radius:4px;font-size:13px}
  nav{position:fixed;left:0;right:0;bottom:0;margin:0;background:var(--ink);justify-content:space-between;padding:0 4px;z-index:8;overflow-x:auto}
  nav button{color:#c4cdc6;padding:13px 9px;font-size:13px;border-bottom:0;border-top:3px solid transparent;white-space:nowrap}
  nav button.act{color:var(--yellow);border-top-color:var(--yellow)}
- nav button[data-v=reglages]{display:none}
+ nav button.m{display:none}
  .gear{display:inline-block}
+ .morebox{position:absolute;right:12px;top:54px;background:var(--sheet);border:2px solid var(--ink);border-radius:8px;padding:8px;z-index:20;flex-direction:column;gap:6px}
+ .morebox:not([hidden]){display:flex}
  nav button{flex:1}
  main{padding:16px 14px 90px}
  th,td{padding:9px 5px;font-size:14px}
 }
+.morebox{display:none}
+@media print{
+ *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .topbar,nav,.noprint,button,.toast,.gear,.morebox{display:none!important}
+ body{background:#fff;font-size:12px}
+ main{padding:0;max-width:none}
+ .printhead{display:block!important;font:700 16px "Bricolage Grotesque",sans-serif;border-bottom:2px solid #000;padding-bottom:6px;margin-bottom:14px}
+ .card{border:0;padding:0;background:none}
+ .receipt{position:static!important}
+ input,select{border:1px solid #000!important;background:#fff}
+ tr,.facts>div{break-inside:avoid}
+ h2{margin:16px 0 6px}
+ details>*:not(summary){display:block}
+ details summary{display:none}
+}
+.printhead{display:none}
+.dl{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.dact{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
 @media (prefers-reduced-motion:reduce){.crates i{animation:none}}
 </style>
 </head>
 <body>
-<div class="topbar"><div class="brand"><b>Bar des Voyageurs</b><span>Nkolmesseng, Yaoundé</span></div><span id="mode" class="badge"></span><button class="gear g sm" id="gear" type="button">Réglages</button><nav id="nav" aria-label="Sections"></nav></div>
+<div class="topbar"><div class="brand"><b>Bar des Voyageurs</b><span>Nkolmesseng, Yaoundé</span></div><span id="mode" class="badge"></span><button class="gear g sm" id="gear" type="button" aria-haspopup="true">Plus</button><div id="morebox" class="morebox" hidden></div><nav id="nav" aria-label="Sections"></nav></div>
 <main id="app"></main>
 <script src="config.js"></script>
 <script>
 /* ============ COUCHE DONNÉES : mock local OU Supabase ============ */
-const TABLES=['products','movements','transactions','casier_log','invoices','settings'];
+const TABLES=['products','movements','transactions','casier_log','invoices','debts','settings'];
 const cfg=JSON.parse(localStorage.getItem('bdv_cfg')||'null')||window.BDV_DEFAULT||{}; // {type,url,key|token}
 const useMongo=cfg.type==='mongo'&&!!(cfg.url&&cfg.token);
 const useSB=!useMongo&&cfg.type!=='local'&&!!(cfg.url&&cfg.key);
@@ -109,6 +128,7 @@ const mock={
   _g(t){return JSON.parse(localStorage.getItem('bdv_'+t)||'[]')},_s(t,d){localStorage.setItem('bdv_'+t,JSON.stringify(d))},
   async list(t){return this._g(t)},
   async insert(t,r){const d=this._g(t);d.push(r);this._s(t,d);return r},
+  async insertMany(t,rows){const d=this._g(t);d.push(...rows);this._s(t,d)},
   async update(t,id,p,pk='id'){const d=this._g(t);const i=d.findIndex(x=>x[pk]===id);if(i>=0)Object.assign(d[i],p);this._s(t,d)},
   async upsert(t,r,pk='id'){const d=this._g(t);const i=d.findIndex(x=>x[pk]===r[pk]);i>=0?Object.assign(d[i],r):d.push(r);this._s(t,d)},
   async remove(t,id,pk='id'){this._s(t,this._g(t).filter(x=>x[pk]!==id))}
@@ -119,6 +139,7 @@ const sb={
     if(!r.ok)throw new Error(await r.text());const t=await r.text();return t?JSON.parse(t):null},
   list(t){return this._f(t+'?select=*&limit=10000')},
   async insert(t,r){await this._f(t,{method:'POST',body:JSON.stringify(r)});return r},
+  async insertMany(t,rows){for(let i=0;i<rows.length;i+=150)await this._f(t,{method:'POST',body:JSON.stringify(rows.slice(i,i+150))})},
   update(t,id,p,pk='id'){return this._f(`${t}?${pk}=eq.${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify(p)})},
   upsert(t,r){return this._f(t,{method:'POST',body:JSON.stringify(r)})},
   remove(t,id,pk='id'){return this._f(`${t}?${pk}=eq.${encodeURIComponent(id)}`,{method:'DELETE'})}
@@ -136,7 +157,7 @@ const mongo={
 const db=useMongo?mongo:useSB?sb:mock;
 
 /* ============ ÉTAT ============ */
-let S={products:[],movements:[],transactions:[],casier_log:[],invoices:[],settings:{casiers_total:180,vides:0,fournisseur:0,perdus:0,consigne:3600}};
+let S={products:[],movements:[],transactions:[],casier_log:[],invoices:[],debts:[],period:{from:new Date().toISOString().slice(0,8)+'01',to:new Date().toISOString().slice(0,10)},settings:{casiers_total:180,vides:0,fournisseur:0,perdus:0,consigne:3600}};
 let view='dashboard';
 const today=()=>new Date().toISOString().slice(0,10);
 const eur=n=>Math.round(+n||0).toLocaleString('fr-FR')+' FCFA';
@@ -255,33 +276,47 @@ const OMB=[
 ['DV-C1C07004/illisible-2026-12-03','2026-12-03','ZOGO ONGOLO',[['CHC50C',5,'C12',31969],['BZO50C',10,'C12',68592],['ORG10P',2,'P06',8064],['TPA10P',2,'P06',5095],['TPO10P',2,'P06',5095],['TPP10P',2,'P06',5095],['TPG10P',2,'P06',5095],['TCI10P',2,'P06',3345],['BFL50C',5,'C12',31969]],164320,12000,176320,20,7381.4,'Orange Money']
 ];
 const packN=p=>+(String(p).match(/\d+/)||[12])[0];
+async function bulk(t,rows){if(!rows.length)return;if(db.insertMany)return db.insertMany(t,rows);for(const r of rows)await db.insert(t,r)}
 async function importOMB(addStock){
-  let n=0;
+  let n=0;const invs=[],txs=[],newP=[],last={};
   for(const [num,date,vendeur,lines,ttc,frais,net,consigne,ristourne,pay] of OMB){
     const ex=S.invoices.find(i=>i.number===num);
     if(ex){if(ex.ristourne==null&&ristourne!=null){ex.ristourne=ristourne;ex.payment=pay;await db.update('invoices',ex.id,{ristourne,payment:pay})}continue}
     const inv={id:uid(),number:num,date,vendor:"OMB'S SARL",seller:vendeur,lines,liquide_ttc:ttc,frais,net,consigne_casiers:consigne,ristourne,payment:pay};
-    S.invoices.push(inv);await db.insert('invoices',inv);
+    S.invoices.push(inv);invs.push(inv);
     for(const [code,qty,pack,pt] of lines){
-      let p=S.products.find(x=>x.code===code);
-      const pu=Math.round(pt/qty);
-      if(!p){p={id:uid(),code,name:code,category:pack==='C12'?'Bière':'Boisson',pack,units_per_casier:packN(pack),buy_price_casier:pu,sell_price_unit:0,stock:0,min_casiers:2};S.products.push(p);await db.insert('products',p)}
-      else if(date>=(p._last||'')){p._last=date;if(p.buy_price_casier!==pu){p.buy_price_casier=pu;await db.update('products',p.id,{buy_price_casier:pu})}}
-      if(addStock){const d=qty*p.units_per_casier;p.stock+=d;await db.update('products',p.id,{stock:p.stock});
-        const m={id:uid(),date,product_id:p.id,product_name:p.name,type:'entree',qty:d,note:'Facture '+num};S.movements.push(m);await db.insert('movements',m)}
+      const pu=Math.round(pt/qty);let p=S.products.find(x=>x.code===code);
+      if(!p){p={id:uid(),code,name:code,category:pack==='C12'?'Bière':'Boisson',pack,units_per_casier:packN(pack),buy_price_casier:pu,sell_price_unit:0,stock:0,min_casiers:2};S.products.push(p);newP.push(p);last[code]=date}
+      else if(date>=(last[code]||'')){last[code]=date;if(p.buy_price_casier!==pu){p.buy_price_casier=pu;if(!newP.includes(p))await db.update('products',p.id,{buy_price_casier:pu})}}
     }
-    await addTx({date,kind:'depense',category:'Achats stock',label:'Facture '+num,amount:ttc});
-    await addTx({date,kind:'depense',category:"Frais d'enlèvement",label:'Facture '+num,amount:frais});
-    n++;
+    const t1={id:uid(),date,kind:'depense',category:'Achats stock',label:'Facture '+num,amount:ttc},t2={id:uid(),date,kind:'depense',category:"Frais d'enlèvement",label:'Facture '+num,amount:frais};
+    txs.push(t1,t2);S.transactions.push(t1,t2);n++;
   }
+  await bulk('products',newP);await bulk('invoices',invs);await bulk('transactions',txs);
   await applyPrix();
+  if(addStock)await fillStockFromInvoices();
+  return n;
+}
+// Ajoute au stock les quantités de chaque facture (une seule fois par facture et par produit)
+async function fillStockFromInvoices(){
+  let n=0;const moves=[],touched=new Set();
+  for(const inv of S.invoices){
+    const per={};for(const [code,qty] of inv.lines)per[code]=(per[code]||0)+qty;
+    for(const [code,q] of Object.entries(per)){
+      const p=S.products.find(x=>x.code===code);if(!p)continue;
+      if(S.movements.some(m=>m.product_id===p.id&&m.note==='Facture '+inv.number))continue;
+      const d=q*p.units_per_casier;p.stock+=d;touched.add(p);
+      const m={id:uid(),date:inv.date,product_id:p.id,product_name:p.name,type:'entree',qty:d,note:'Facture '+inv.number};S.movements.push(m);moves.push(m);n++}
+  }
+  await bulk('movements',moves);
+  for(const p of touched)await db.update('products',p.id,{stock:p.stock});
   return n;
 }
 function vFactures(){
   const I=S.invoices.slice().sort((a,b)=>b.date.localeCompare(a.date));
   const sum=k=>I.reduce((a,i)=>a+(+i[k]||0),0);
   const nb=i=>i.lines.reduce((a,l)=>a+l[1],0);
-  return `<div class="row sp"><h2>Factures fournisseur</h2>${I.length<OMB.length?`<button class="b" id="impOMB">Importer les ${OMB.length} factures OMB'S</button>`:''}</div>
+  return `<div class="row sp"><h2>Factures fournisseur</h2><div class="row">${I.length<OMB.length?`<button class="b" id="impOMB">Importer les ${OMB.length} factures OMB'S</button>`:''}${I.length?`<button class="g btn" id="fillStock">Remplir le stock depuis les factures</button>`:''}</div></div>
   <div class="grid"><div class="card"><div class="k">Factures</div><div class="v">${I.length}</div></div><div class="card"><div class="k">Total payé</div><div class="v bad">${eur(sum('net'))}</div><div class="sub">liquide + enlèvement</div></div>
   <div class="card"><div class="k">Ristournes acquises</div><div class="v ok">${eur(sum('ristourne'))}</div></div><div class="card"><div class="k">Casiers consignés</div><div class="v acc">${sum('consigne_casiers')}</div><div class="sub">échangés contre vides (solde 0)</div></div></div>
   <div class="card tw"><table><tr><th>Date</th><th>N°</th><th>Vendeur</th><th class="r">Colis</th><th class="r">Liquide TTC</th><th class="r">Enlèvement</th><th class="r">Net payé</th><th class="r">Ristourne</th><th>Paiement</th></tr>
@@ -289,13 +324,24 @@ function vFactures(){
 }
 
 /* ============ VUES ============ */
-const NAV=[['dashboard','Accueil'],['stock','Stock'],['ventes','Ventes'],['casiers','Casiers'],['factures','Factures'],['compta','Compta'],['reglages','Réglages']];
+
+const inPeriod=d=>!!d&&d>=S.period.from&&d<=S.period.to;
+const periodBar=()=>`<div class="row noprint" style="margin:6px 0 14px"><label style="margin:0;flex:0 0 auto">Du<input type="date" id="pfrom" value="${S.period.from}"></label><label style="margin:0;flex:0 0 auto">Au<input type="date" id="pto" value="${S.period.to}"></label><button class="g btn sm" id="pmonth" type="button">Ce mois</button><button class="g btn sm" id="pall" type="button">Tout</button></div>`;
+const periodLabel=()=>S.period.from<'2001'?'toutes périodes':'du '+S.period.from+' au '+S.period.to;
+const dlf=(name,txt,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+txt],{type}));a.download=name;a.click()};
+const MORE=['factures','compta','reglages'];
+
+const NAV=[['dashboard','Accueil'],['stock','Stock'],['ventes','Ventes'],['dettes','Dettes'],['casiers','Casiers'],['factures','Factures'],['compta','Compta'],['reglages','Réglages']];
 function render(){
   $('#mode').textContent=useMongo?'● MongoDB':useSB?'● Supabase':'Mode local (démo)';$('#mode').className='badge'+(useSB||useMongo?' on':'');
-  $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${view===k?'act':''}" data-v="${k}">${l}</button>`).join('');
-  $('#gear').onclick=()=>{view='reglages';render()};
+  $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${view===k?'act':''}${MORE.includes(k)?' m':''}" data-v="${k}">${l}</button>`).join('');
+  $('#morebox').innerHTML=NAV.filter(([k])=>MORE.includes(k)).map(([k,l])=>`<button class="g btn sm" data-v="${k}">${l}</button>`).join('');
+  $('#morebox').hidden=true;
+  $('#gear').onclick=()=>{$('#morebox').hidden=!$('#morebox').hidden};
+  $('#morebox').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
   $('#nav').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
-  $('#app').innerHTML=({dashboard:vDash,stock:vStock,ventes:vVentes,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
+  const title=(NAV.find(x=>x[0]===view)||[,''])[1];
+  $('#app').innerHTML=`<div class="printhead">Bar des Voyageurs, Nkolmesseng — ${title} — imprimé le ${today()}</div>${view==='reglages'?'':'<div class="noprint" style="text-align:right;margin:-6px 0 10px"><button class="g btn sm" data-print type="button">Imprimer cette page</button></div>'}`+({dashboard:vDash,stock:vStock,ventes:vVentes,dettes:vDettes,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
   bind();
 }
 function casierBreakdown(){
@@ -332,8 +378,14 @@ function vDash(){
 function vVentes(){
   const P=S.products.filter(p=>p.sell_price_unit>0).sort((a,b)=>a.name.localeCompare(b.name));
   const noPrice=S.products.filter(p=>!(p.sell_price_unit>0));
-  const days={};S.transactions.filter(t=>t.category==='Ventes'&&String(t.label).startsWith('Fiche ventes')).forEach(t=>days[t.date]=(days[t.date]||0)+ +t.amount);
-  const hist=Object.entries(days).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,14);
+  const sold=S.movements.filter(m=>m.type==='vente'&&inPeriod(m.date));
+  const byDay={},byProd={};
+  sold.forEach(m=>{const d=byDay[m.date]??={units:0,lines:{}};d.units+=-m.qty;d.lines[m.product_name]=(d.lines[m.product_name]||0)-m.qty;byProd[m.product_name]=(byProd[m.product_name]||0)-m.qty});
+  const money={};S.transactions.filter(t=>t.category==='Ventes'&&inPeriod(t.date)).forEach(t=>money[t.date]=(money[t.date]||0)+ +t.amount);
+  const dayKeys=[...new Set([...Object.keys(byDay),...Object.keys(money)])].sort().reverse();
+  const totUnits=dayKeys.reduce((a,d)=>a+(byDay[d]?byDay[d].units:0),0),totMoney=dayKeys.reduce((a,d)=>a+(money[d]||0),0);
+  const priceOf=n=>(S.products.find(p=>p.name===n)||{}).sell_price_unit||0;
+  const prodRows=Object.entries(byProd).sort((a,b)=>b[1]-a[1]);
   return `<h2>Fiche de ventes</h2>
   <form id="vf" class="card"><div class="row"><label style="margin:0">Date<input type="date" name="date" value="${today()}" style="width:160px"></label><label style="margin:0;flex:1">Filtrer<input id="vfilter" placeholder="Rechercher un produit…"></label></div>
   <div class="tw" style="margin-top:10px"><table><tr><th>Produit</th><th class="r">Vendu</th><th class="r">Total</th></tr>
@@ -344,7 +396,41 @@ function vVentes(){
   <div><div class="k">Écart de caisse</div><div class="v" id="vgap">—</div></div></div>
   <div style="margin-top:12px"><button class="b">Enregistrer la fiche</button> <span class="sub">Le stock baisse, les casiers vidés sont comptés et la recette entre en compta.</span></div></form>
   ${noPrice.length?`<p class="sub">${noPrice.length} produit(s) sans prix de vente, non affichés : ${noPrice.slice(0,8).map(p=>esc(p.name)).join(', ')}${noPrice.length>8?'…':''}</p>`:''}
-  <h2>Derniers jours</h2><div class="card tw"><table class="hist">${hist.map(([d,t])=>`<tr><td>${d}</td><td class="r"><b>${eur(t)}</b></td></tr>`).join('')||'<tr><td class="sub">Aucune fiche enregistrée</td></tr>'}</table></div>`;
+  <h2>Ventes par jour</h2>${periodBar()}
+  <div class="card tw"><table class="hist"><tr><th>Jour</th><th class="r">Bouteilles</th><th class="r">Recette</th><th>Détail</th></tr>
+  ${dayKeys.map(d=>`<tr><td>${d}</td><td class="r">${byDay[d]?byDay[d].units:0}</td><td class="r"><b>${eur(money[d]||0)}</b></td><td><details><summary class="sub">voir</summary><div class="sub">${byDay[d]?Object.entries(byDay[d].lines).map(([n,q])=>esc(n)+' × '+q).join('<br>'):''}</div></details></td></tr>`).join('')||'<tr><td colspan=4 class="sub">Aucune vente sur cette période.</td></tr>'}
+  ${dayKeys.length?`<tr><th>Total, ${periodLabel()}</th><th class="r">${totUnits}</th><th class="r">${eur(totMoney)}</th><th></th></tr>`:''}</table></div>
+  ${prodRows.length?`<h2>Ventes par produit</h2><div class="card tw"><table><tr><th>Produit</th><th class="r">Bouteilles</th><th class="r">Montant</th></tr>${prodRows.map(([n,q])=>`<tr><td>${esc(n)}</td><td class="r">${q}</td><td class="r">${eur(q*priceOf(n))}</td></tr>`).join('')}</table></div>`:''}
+  <div class="row noprint" style="margin-top:12px"><button class="g btn" id="csvVentes" type="button">Exporter les ventes (CSV)</button></div>`;
+}
+
+function vDettes(){
+  const D=S.debts;
+  const unpaid=D.filter(d=>!d.paid),totUnpaid=unpaid.reduce((a,d)=>a+ +d.amount,0);
+  const created=D.filter(d=>inPeriod(d.date)).reduce((a,d)=>a+ +d.amount,0);
+  const paidP=D.filter(d=>d.paid&&inPeriod(d.paid_date)).reduce((a,d)=>a+ +d.amount,0);
+  const shown=D.filter(d=>!d.paid||inPeriod(d.paid_date)||inPeriod(d.date));
+  const names=[...new Set(shown.map(d=>d.name))].sort((a,b)=>a.localeCompare(b));
+  const owing=new Set(unpaid.map(d=>d.name)).size;
+  const line=d=>`<tr><td><div class="dl"><div><div>${esc(d.label)||'<span class="sub">sans détail</span>'}</div><div class="sub">${d.date} ${d.paid?`<span class="tag in">payé le ${d.paid_date}</span>`:'<span class="tag out">impayé</span>'}</div></div><div class="r"><b>${+d.amount?eur(d.amount):'<span class="low">à saisir</span>'}</b></div></div>
+    <div class="noprint dact">${d.paid?'':`<button class="g btn sm" data-pay="${d.id}" type="button">Payer</button>`}<button class="g btn sm" data-edit-debt="${d.id}" type="button">Modifier</button><button class="d" data-del-debt="${d.id}" type="button" aria-label="Supprimer">✕</button></div></td></tr>`;
+  return `<h2>Dettes et impayés</h2>
+  ${periodBar()}
+  <div class="facts">
+    <div><div class="k">Total impayé, tout confondu</div><div class="v bad">${eur(totUnpaid)}</div><div class="sub">${owing} personne${owing>1?'s':''}</div></div>
+    <div><div class="k">Nouvelles dettes sur la période</div><div class="v">${eur(created)}</div></div>
+    <div><div class="k">Payé sur la période</div><div class="v ok">${eur(paidP)}</div></div>
+  </div>
+  <form id="df" class="card noprint"><div class="form">
+    <label>Date<input type="date" name="date" value="${today()}" required></label>
+    <label>Nom<input name="name" list="dnames" required placeholder="Ex. Pépé"><datalist id="dnames">${[...new Set(D.map(d=>d.name))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist></label>
+    <label>Ce qu’il a pris<input name="label" placeholder="Ex. 2 Petite Guinness"></label>
+    <label>Montant (FCFA)<input type="number" name="amount" step="50" min="0" required></label>
+  </div><button class="b">Ajouter la dette</button></form>
+  ${names.map(n=>{const L=shown.filter(d=>d.name===n).sort((a,b)=>b.date.localeCompare(a.date));const due=L.filter(d=>!d.paid).reduce((a,d)=>a+ +d.amount,0);
+    return `<h2 style="margin-top:22px">${esc(n)} <span class="${due?'low':'sub'}" style="font-size:1rem;font-weight:600">${due?'doit '+eur(due):'à jour'}</span> ${due?`<button class="g btn sm noprint" data-payall="${esc(n)}" type="button">Tout encaisser</button>`:''}</h2>
+    <div class="card tw"><table>${L.map(line).join('')}</table></div>`}).join('')||'<p class="sub">Aucune dette sur cette période.</p>'}
+  <div class="row noprint" style="margin-top:14px"><button class="g btn" id="csvDettes" type="button">Exporter les dettes (CSV)</button></div>`;
 }
 function vStock(){
   return `<div class="row sp"><h2>Produits</h2><button class="b" id="addP">+ Produit</button></div>
@@ -461,6 +547,22 @@ function bind(){
       const gap=f.cash!==''?` (encaissé ${eur(+f.cash)}, écart ${eur(+f.cash-total)})`:'';
       await addTx({date:f.date,kind:'recette',category:'Ventes',label:'Fiche ventes '+f.date+gap,amount:total});
       render();toast('Fiche enregistrée : '+eur(total)+(vides?' · +'+vides+' casier(s) vide(s)':''))}}
+  $('#fillStock')&&($('#fillStock').onclick=async()=>{if(!confirm('Ajouter au stock les quantités de toutes les factures pas encore comptées ?'))return;const n=await fillStockFromInvoices();toast(n+' ligne(s) ajoutée(s) au stock');view='stock';render()});
+  const setP=()=>{S.period.from=$('#pfrom').value||S.period.from;S.period.to=$('#pto').value||S.period.to;render()};
+  $('#pfrom')&&($('#pfrom').onchange=setP);$('#pto')&&($('#pto').onchange=setP);
+  $('#pmonth')&&($('#pmonth').onclick=()=>{S.period={from:today().slice(0,8)+'01',to:today()};render()});
+  $('#pall')&&($('#pall').onclick=()=>{S.period={from:'2000-01-01',to:'2999-12-31'};render()});
+  document.querySelectorAll('[data-print]').forEach(b=>b.onclick=()=>window.print());
+  $('#csvVentes')&&($('#csvVentes').onclick=()=>dlf('ventes-par-jour.csv',['date;produit;bouteilles',...S.movements.filter(m=>m.type==='vente'&&inPeriod(m.date)).sort((a,b)=>a.date.localeCompare(b.date)).map(m=>[m.date,m.product_name,-m.qty].join(';'))].join('\n'),'text/csv'));
+  $('#csvDettes')&&($('#csvDettes').onclick=()=>dlf('dettes.csv',['date;nom;detail;montant;statut;date_paiement',...S.debts.map(d=>[d.date,d.name,d.label||'',d.amount,d.paid?'payé':'impayé',d.paid_date||''].join(';'))].join('\n'),'text/csv'));
+  $('#df')&&($('#df').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));const r={id:uid(),date:f.date,name:f.name.trim(),label:f.label.trim(),amount:+f.amount,paid:false,paid_date:null};S.debts.push(r);await db.insert('debts',r);render();toast('Dette ajoutée pour '+r.name)});
+  document.querySelectorAll('[data-pay]').forEach(b=>b.onclick=async()=>{const d=S.debts.find(x=>x.id===b.dataset.pay);const v=prompt('Montant encaissé pour '+d.name+' (reste '+eur(d.amount)+')',d.amount);if(v===null)return;const m=Math.round(+v);if(!(m>0))return;
+    if(m>=d.amount){Object.assign(d,{paid:true,paid_date:today()});await db.update('debts',d.id,{paid:true,paid_date:today()})}
+    else{d.amount-=m;await db.update('debts',d.id,{amount:d.amount});const r={id:uid(),date:d.date,name:d.name,label:(d.label?d.label+' (paiement partiel)':'paiement partiel'),amount:m,paid:true,paid_date:today()};S.debts.push(r);await db.insert('debts',r)}
+    render();toast('Encaissé')});
+  document.querySelectorAll('[data-payall]').forEach(b=>b.onclick=async()=>{const n=b.dataset.payall;const L=S.debts.filter(d=>d.name===n&&!d.paid&&+d.amount>0);if(!L.length)return alert('Aucune dette avec un montant pour '+n);const tot=L.reduce((a,d)=>a+ +d.amount,0);if(!confirm(n+' a payé '+eur(tot)+' ?'))return;for(const d of L){Object.assign(d,{paid:true,paid_date:today()});await db.update('debts',d.id,{paid:true,paid_date:today()})}render();toast(n+' est à jour')});
+  document.querySelectorAll('[data-edit-debt]').forEach(b=>b.onclick=async()=>{const d=S.debts.find(x=>x.id===b.dataset.editDebt);const a=prompt('Montant (FCFA) pour '+d.name,d.amount);if(a===null)return;const l=prompt('Ce qu’il a pris',d.label||'');if(l===null)return;Object.assign(d,{amount:Math.round(+a)||0,label:l});await db.update('debts',d.id,{amount:d.amount,label:l});render()});
+  document.querySelectorAll('[data-del-debt]').forEach(b=>b.onclick=async()=>{if(!confirm('Supprimer cette ligne ?'))return;await db.remove('debts',b.dataset.delDebt);S.debts=S.debts.filter(x=>x.id!==b.dataset.delDebt);render()});
   $('#applyPrix')&&($('#applyPrix').onclick=async()=>{const n=await applyPrix();toast(n+' produit(s) mis à jour');view='stock';render()});
   $('#addP')&&($('#addP').onclick=()=>prodForm());
   q('[data-edit]').forEach(b=>b.onclick=()=>prodForm(S.products.find(p=>p.id===b.dataset.edit)));

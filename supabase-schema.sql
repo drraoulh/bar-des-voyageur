@@ -54,6 +54,16 @@ create table if not exists invoices (
   payment text,
   created_at timestamptz default now()
 );
+create table if not exists debts (
+  id text primary key,
+  date date not null,
+  name text not null,
+  label text,
+  amount numeric not null default 0,
+  paid boolean not null default false,
+  paid_date date,
+  created_at timestamptz default now()
+);
 create table if not exists settings (
   key text primary key,
   value jsonb
@@ -62,7 +72,7 @@ create table if not exists settings (
 -- Accès sans connexion : la clé publique donne accès à toutes les données.
 -- (Outil interne. Pour restreindre plus tard : Supabase Auth + policies "to authenticated".)
 do $$ declare t text; begin
-  foreach t in array array['products','movements','transactions','casier_log','invoices','settings'] loop
+  foreach t in array array['products','movements','transactions','casier_log','invoices','debts','settings'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists "open_all" on %I', t);
     execute format('create policy "open_all" on %I for all to anon, authenticated using (true) with check (true)', t);

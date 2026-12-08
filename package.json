@@ -1,6 +1,0 @@
-{
-  "name": "bar-des-voyageur",
-  "private": true,
-  "type": "module",
-  "dependencies": { "mongodb": "^6.0.0" }
-}

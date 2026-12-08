@@ -16,11 +16,16 @@ html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--txt);font:400 15.5px/1.5 "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
 h1,h2,.hl,.v,.brand b{font-family:"Bricolage Grotesque","IBM Plex Sans",system-ui,sans-serif}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+::selection{background:var(--yellow);color:var(--ink)}
+input,select,textarea{caret-color:var(--green);accent-color:var(--green)}
+*{scrollbar-color:#9aa89c var(--sheet2);scrollbar-width:thin}
+::placeholder{color:#6d7a71;opacity:1}
 
 .topbar{display:flex;align-items:center;gap:14px;padding:12px 20px;background:var(--bg);border-bottom:2px solid var(--ink);position:sticky;top:0;z-index:5;flex-wrap:wrap}
 .brand{display:flex;flex-direction:column;line-height:1.1}.brand b{font-size:20px;font-weight:800;letter-spacing:-.01em}.brand span{font-size:12.5px;color:var(--mut)}
 .badge{font-size:12px;padding:2px 9px;border-radius:99px;background:var(--sheet2);color:var(--mut);border:1px solid var(--line)}
 .badge.on{background:#dcf2e4;color:var(--green);border-color:#b7e0c6}
+.badge.off{background:#fdebe7;color:var(--red);border-color:#f0b9af}
 nav{display:flex;gap:2px;margin-left:auto}
 nav button{background:none;border:0;border-bottom:3px solid transparent;color:var(--mut);padding:8px 11px;cursor:pointer;font:500 14.5px "IBM Plex Sans",sans-serif;border-radius:0}
 nav button:hover{color:var(--ink)}
@@ -73,7 +78,7 @@ code{background:var(--sheet2);padding:1px 5px;border-radius:4px;font-size:13px}
 .tag.in{color:var(--green)}.tag.out{color:var(--red)}.tag.adj{color:var(--blue)}
 .cas{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
 .ctr{display:flex;align-items:center;gap:8px;margin-top:8px}.ctr span{min-width:44px;text-align:center;font:700 1.6rem "Bricolage Grotesque",sans-serif}
-.warn{background:#fdebe7;border-left:4px solid var(--red);padding:10px 14px;border-radius:4px;margin-bottom:14px;font-size:14px}
+.warn{background:#fdebe7;border:1.5px solid var(--red);padding:10px 14px;border-radius:6px;margin-bottom:14px;font-size:14px}
 .toast{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:6px;z-index:9;font-weight:500;max-width:90vw}
 .receipt{border-top:2px dashed var(--ink);border-bottom:2px dashed var(--ink);padding:14px 2px;margin-top:14px}
 .hist td:last-child{font-weight:600}
@@ -118,21 +123,10 @@ code{background:var(--sheet2);padding:1px 5px;border-radius:4px;font-size:13px}
 <main id="app"></main>
 <script src="config.js"></script>
 <script>
-/* ============ COUCHE DONNÉES : mock local OU Supabase ============ */
+/* ============ COUCHE DONNÉES : Supabase ============ */
 const TABLES=['products','movements','transactions','casier_log','invoices','debts','settings'];
-const cfg=JSON.parse(localStorage.getItem('bdv_cfg')||'null')||window.BDV_DEFAULT||{}; // {type,url,key|token}
-const useMongo=cfg.type==='mongo'&&!!(cfg.url&&cfg.token);
-const useSB=!useMongo&&cfg.type!=='local'&&!!(cfg.url&&cfg.key);
+const cfg=window.BDV_DEFAULT||{};
 const uid=()=>crypto.randomUUID();
-const mock={
-  _g(t){return JSON.parse(localStorage.getItem('bdv_'+t)||'[]')},_s(t,d){localStorage.setItem('bdv_'+t,JSON.stringify(d))},
-  async list(t){return this._g(t)},
-  async insert(t,r){const d=this._g(t);d.push(r);this._s(t,d);return r},
-  async insertMany(t,rows){const d=this._g(t);d.push(...rows);this._s(t,d)},
-  async update(t,id,p,pk='id'){const d=this._g(t);const i=d.findIndex(x=>x[pk]===id);if(i>=0)Object.assign(d[i],p);this._s(t,d)},
-  async upsert(t,r,pk='id'){const d=this._g(t);const i=d.findIndex(x=>x[pk]===r[pk]);i>=0?Object.assign(d[i],r):d.push(r);this._s(t,d)},
-  async remove(t,id,pk='id'){this._s(t,this._g(t).filter(x=>x[pk]!==id))}
-};
 const sb={
   async _f(path,opt={}){
     const r=await fetch(cfg.url.replace(/\/$/,'')+'/rest/v1/'+path,{...opt,headers:{apikey:cfg.key,Authorization:'Bearer '+cfg.key,'Content-Type':'application/json',Prefer:'return=representation,resolution=merge-duplicates',...(opt.headers||{})}});
@@ -144,17 +138,7 @@ const sb={
   upsert(t,r){return this._f(t,{method:'POST',body:JSON.stringify(r)})},
   remove(t,id,pk='id'){return this._f(`${t}?${pk}=eq.${encodeURIComponent(id)}`,{method:'DELETE'})}
 };
-const mongo={
-  async _f(body){
-    const r=await fetch(cfg.url.replace(/\/$/,'')+'/api/db',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+cfg.token},body:JSON.stringify(body)});
-    const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j},
-  list(t){return this._f({op:'list',table:t})},
-  async insert(t,r){await this._f({op:'insert',table:t,row:r});return r},
-  update(t,id,p,pk='id'){return this._f({op:'update',table:t,id,pk,patch:p})},
-  upsert(t,r,pk='id'){return this._f({op:'upsert',table:t,pk,row:r})},
-  remove(t,id,pk='id'){return this._f({op:'remove',table:t,id,pk})}
-};
-const db=useMongo?mongo:useSB?sb:mock;
+const db=sb;
 
 /* ============ ÉTAT ============ */
 let S={products:[],movements:[],transactions:[],casier_log:[],invoices:[],debts:[],period:{from:new Date().toISOString().slice(0,8)+'01',to:new Date().toISOString().slice(0,10)},settings:{casiers_total:180,vides:0,fournisseur:0,perdus:0,consigne:3600}};
@@ -166,12 +150,15 @@ const $=s=>document.querySelector(s);
 function toast(m){const e=document.createElement('div');e.className='toast';e.textContent=m;document.body.append(e);setTimeout(()=>e.remove(),2500)}
 
 async function load(){
+  S.loadError=null;S.loaded=false;
   try{
+    if(!cfg.url||!cfg.key)throw new Error('Configuration Supabase manquante (config.js).');
     for(const t of TABLES){
       const rows=await db.list(t);
       if(t==='settings'){rows.forEach(r=>S.settings[r.key]=r.value)}else S[t]=rows;
     }
-  }catch(e){alert('Erreur base de données : '+e.message+'\n\nRetour au mode local.');localStorage.setItem('bdv_cfg',JSON.stringify({type:'local'}));location.reload();return}
+    S.loaded=true;
+  }catch(e){S.loadError=e.message}
   render();
 }
 async function setSetting(k,v){S.settings[k]=v;await db.upsert('settings',{key:k,value:v},'key')}
@@ -333,7 +320,9 @@ const MORE=['factures','compta','reglages'];
 
 const NAV=[['dashboard','Accueil'],['stock','Stock'],['ventes','Ventes'],['dettes','Dettes'],['casiers','Casiers'],['factures','Factures'],['compta','Compta'],['reglages','Réglages']];
 function render(){
-  $('#mode').textContent=useMongo?'● MongoDB':useSB?'● Supabase':'Mode local (démo)';$('#mode').className='badge'+(useSB||useMongo?' on':'');
+  $('#mode').textContent=S.loadError?'Hors ligne':S.loaded?'Connecté':'Chargement…';$('#mode').className='badge'+(S.loaded?' on':S.loadError?' off':'');
+  if(S.loadError){$('#app').innerHTML=`<div class="card" style="max-width:460px;margin:30px auto"><h2>Impossible de joindre la base</h2><p>Vérifie ta connexion internet, puis réessaie.</p><p class="sub">${esc(S.loadError)}</p><button class="b" id="retry" type="button">Réessayer</button></div>`;$('#retry').onclick=()=>{$('#mode').textContent='Chargement…';load()};return}
+  if(!S.loaded){$('#app').innerHTML='<p class="sub" style="padding:20px">Chargement des données…</p>';return}
   $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${view===k?'act':''}${MORE.includes(k)?' m':''}" data-v="${k}">${l}</button>`).join('');
   $('#morebox').innerHTML=NAV.filter(([k])=>MORE.includes(k)).map(([k,l])=>`<button class="g btn sm" data-v="${k}">${l}</button>`).join('');
   $('#morebox').hidden=true;
@@ -413,7 +402,7 @@ function vDettes(){
   const names=[...new Set(shown.map(d=>d.name))].sort((a,b)=>a.localeCompare(b));
   const owing=new Set(unpaid.map(d=>d.name)).size;
   const line=d=>`<tr><td><div class="dl"><div><div>${esc(d.label)||'<span class="sub">sans détail</span>'}</div><div class="sub">${d.date} ${d.paid?`<span class="tag in">payé le ${d.paid_date}</span>`:'<span class="tag out">impayé</span>'}</div></div><div class="r"><b>${+d.amount?eur(d.amount):'<span class="low">à saisir</span>'}</b></div></div>
-    <div class="noprint dact">${d.paid?'':`<button class="g btn sm" data-pay="${d.id}" type="button">Payer</button>`}<button class="g btn sm" data-edit-debt="${d.id}" type="button">Modifier</button><button class="d" data-del-debt="${d.id}" type="button" aria-label="Supprimer">✕</button></div></td></tr>`;
+    <div class="noprint dact">${d.paid?'':`<button class="g btn sm" data-pay="${d.id}" type="button">Payer</button>`}<button class="g btn sm" data-edit-debt="${d.id}" type="button">Modifier</button><button class="d" data-del-debt="${d.id}" type="button" aria-label="Supprimer">Supprimer</button></div></td></tr>`;
   return `<h2>Dettes et impayés</h2>
   ${periodBar()}
   <div class="facts">
@@ -437,7 +426,7 @@ function vStock(){
   <div class="card tw"><table><tr><th>Produit</th><th>Cat.</th><th class="r">Stock (unités)</th><th class="r">Casiers</th><th class="r">Achat/casier</th><th class="r">Vente/unité</th><th class="r">Marge/casier</th><th></th></tr>
   ${S.products.map(p=>{const marge=p.sell_price_unit*p.units_per_casier-p.buy_price_casier;return `<tr><td>${esc(p.name)}</td><td><span class="tag">${esc(p.category)}</span></td><td class="r">${p.stock}</td>
   <td class="r ${casiersPleins(p)<p.min_casiers?'low':''}">${casiersPleins(p).toFixed(1)}</td><td class="r">${eur(p.buy_price_casier)}</td><td class="r">${eur(p.sell_price_unit)}</td><td class="r">${eur(marge)}</td>
-  <td class="r"><button class="g sm" data-mv="${p.id}">± Mouvement</button> <button class="g sm" data-edit="${p.id}">✎</button> <button class="d" data-delp="${p.id}">✕</button></td></tr>`}).join('')||'<tr><td colspan=8 class="sub">Aucun produit</td></tr>'}</table></div>
+  <td class="r"><button class="g sm" data-mv="${p.id}">± Mouvement</button> <button class="g sm" data-edit="${p.id}">✎</button> <button class="d" data-delp="${p.id}">Supprimer</button></td></tr>`}).join('')||'<tr><td colspan=8 class="sub">Aucun produit</td></tr>'}</table></div>
   <div id="modal"></div>
   <h2>Derniers mouvements</h2>
   <div class="card tw"><table><tr><th>Date</th><th>Produit</th><th>Type</th><th class="r">Qté (unités)</th><th>Note</th></tr>
@@ -470,23 +459,14 @@ function vCompta(){
   <h2>Bilan par mois</h2><div class="card tw"><table><tr><th>Mois</th><th class="r">Recettes</th><th class="r">Dépenses</th><th class="r">Résultat</th></tr>
   ${months.map(m=>{const r=sumTx('recette',t=>monthOf(t.date)===m),d=sumTx('depense',t=>monthOf(t.date)===m);return `<tr><td>${m}</td><td class="r">${eur(r)}</td><td class="r">${eur(d)}</td><td class="r ${r-d>=0?'':'low'}">${eur(r-d)}</td></tr>`}).join('')||'<tr><td colspan=4 class="sub">Aucune opération</td></tr>'}</table></div>
   <h2>Opérations</h2><div class="card tw"><table><tr><th>Date</th><th>Catégorie</th><th>Libellé</th><th class="r">Montant</th><th></th></tr>
-  ${S.transactions.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,60).map(t=>`<tr><td>${t.date}</td><td><span class="tag">${esc(t.category)}</span></td><td>${esc(t.label)}</td><td class="r" style="color:var(--${t.kind==='recette'?'ok':'bad'})">${t.kind==='recette'?'+':'−'}${eur(t.amount)}</td><td class="r"><button class="d" data-delt="${t.id}">✕</button></td></tr>`).join('')||'<tr><td colspan=5 class="sub">Rien</td></tr>'}</table></div>`;
+  ${S.transactions.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,60).map(t=>`<tr><td>${t.date}</td><td><span class="tag">${esc(t.category)}</span></td><td>${esc(t.label)}</td><td class="r" style="color:var(--${t.kind==='recette'?'ok':'bad'})">${t.kind==='recette'?'+':'−'}${eur(t.amount)}</td><td class="r"><button class="d" data-delt="${t.id}">Supprimer</button></td></tr>`).join('')||'<tr><td colspan=5 class="sub">Rien</td></tr>'}</table></div>`;
 }
 function vReglages(){
   return `<h2>Paramètres</h2><div class="card"><label>Nombre total de casiers<input id="ctot" type="number" value="${S.settings.casiers_total}"></label><button class="b" id="saveT">Enregistrer</button></div>
-  <h2>Base de données</h2><div class="card"><p class="sub">Actuellement : <b>${useMongo?'MongoDB':useSB?'Supabase':'stockage local du navigateur (faux backend)'}</b>.<br>Pour passer sur Supabase : exécute <code>supabase-schema.sql</code> dans ton projet, puis colle l’URL et la clé <i>anon/publishable</i>.</p>
-  <label>Supabase URL<input id="sbu" placeholder="https://xxxx.supabase.co" value="${esc(cfg.url||'')}"></label>
-  <label>Clé anon / publishable<input id="sbk" value="${esc(cfg.key||'')}"></label>
-  <div class="row"><button class="b" id="sbsave">Connecter</button>${useSB||useMongo?'<button class="g btn" id="sboff">Revenir en local</button>':''}</div></div>
-  <h2>MongoDB</h2><div class="card"><p class="sub">Le navigateur ne parle pas directement à MongoDB : il passe par la mini-API du dossier <code>api/</code> déployée sur Vercel (voir README).</p>
-  <label>URL de l’API (ex. https://mon-bar.vercel.app)<input id="mgu" value="${esc(cfg.type==='mongo'?cfg.url:'')}"></label>
-  <label>Token (APP_TOKEN défini sur Vercel)<input id="mgt" type="password" value="${esc(cfg.token||'')}"></label>
-  <button class="b" id="mgsave">Connecter MongoDB</button></div>
-  ${useSB||useMongo?'<h2>Migration</h2><div class="card"><p class="sub">Copie les données saisies en mode local (stockage du navigateur) vers la base connectée. Les doublons sont écrasés, rien n’est supprimé.</p><button class="b" id="migrate">Envoyer les données locales vers la base</button></div>':''}
+  <h2>Base de données</h2><div class="card"><p>Les données sont enregistrées sur Supabase : tous les téléphones voient les mêmes chiffres.</p><p class="sub">Projet connecté : ${esc((cfg.url||'').replace('https://',''))}</p></div>
   <h2>Import des factures</h2><div class="card"><p class="sub">Crée les produits (par code), les dépenses « Achats stock » et « Frais d’enlèvement » pour chaque facture.</p><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="addStock" style="width:auto;margin:0"> Ajouter aussi les quantités au stock (sinon fais un inventaire)</label><button class="b" id="impOMB2">Importer les factures OMB'S</button></div>
   <h2>Carte des prix</h2><div class="card"><p class="sub">Applique les noms et prix de vente de la carte du bar (33 Export 750, Heineken 1 000, Isenbeck 900, Manyan 600, TOP 500…) aux produits reconnus par leur code.</p><button class="b" id="applyPrix">Appliquer la carte des prix</button></div>
-  <h2>Export</h2><div class="card row"><button class="g btn" id="expj">Sauvegarde JSON</button><button class="g btn" id="expc">Transactions CSV</button></div>
-  ${useSB?'':`<h2>Zone dangereuse</h2><div class="card"><button class="d" id="reset">Tout effacer (mode local)</button></div>`}`;
+  <h2>Export</h2><div class="card row"><button class="g btn" id="expj">Sauvegarde JSON</button><button class="g btn" id="expc">Transactions CSV</button></div>`;
 }
 
 /* ============ ACTIONS ============ */
@@ -573,16 +553,11 @@ function bind(){
   $('#consigne')&&($('#consigne').onchange=async e=>{await setSetting('consigne',+e.target.value);render()});
   $('#txf')&&($('#txf').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));f.amount=+f.amount;await addTx(f);render();toast('Ajouté')});
   $('#saveT')&&($('#saveT').onclick=async()=>{const n=+$('#ctot').value,o=+S.settings.casiers_total;await logCasier('total',n-o,'Changement du total');await setSetting('casiers_total',n);toast('Enregistré');render()});
-  $('#sbsave')&&($('#sbsave').onclick=()=>{const url=$('#sbu').value.trim(),key=$('#sbk').value.trim();if(!url||!key)return alert('URL et clé requises');localStorage.setItem('bdv_cfg',JSON.stringify({type:'supabase',url,key}));location.reload()});
-  $('#mgsave')&&($('#mgsave').onclick=()=>{const url=$('#mgu').value.trim(),token=$('#mgt').value.trim();if(!url||!token)return alert('URL et token requis');localStorage.setItem('bdv_cfg',JSON.stringify({type:'mongo',url,token}));location.reload()});
-  $('#migrate')&&($('#migrate').onclick=async()=>{let n=0;try{for(const t of TABLES){for(const r of await mock.list(t)){await db.upsert(t,r,t==='settings'?'key':'id');n++}}}catch(e){return alert('Erreur : '+e.message)}toast(n+' enregistrement(s) envoyé(s)');await load()});
-  $('#sboff')&&($('#sboff').onclick=()=>{localStorage.setItem('bdv_cfg',JSON.stringify({type:'local'}));location.reload()});
-  $('#reset')&&($('#reset').onclick=()=>{if(confirm('Effacer toutes les données locales ?')){Object.keys(localStorage).filter(k=>k.startsWith('bdv_')&&k!=='bdv_cfg').forEach(k=>localStorage.removeItem(k));location.reload()}});
   const dl=(name,txt,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type}));a.download=name;a.click()};
   $('#expj')&&($('#expj').onclick=()=>dl('bdv-sauvegarde.json',JSON.stringify(S,null,2),'application/json'));
   $('#expc')&&($('#expc').onclick=()=>dl('transactions.csv',['date;type;categorie;libelle;montant',...S.transactions.map(t=>[t.date,t.kind,t.category,t.label,t.amount].join(';'))].join('\n'),'text/csv'));
 }
-load();
+render();load();
 </script>
 </body>
 </html>

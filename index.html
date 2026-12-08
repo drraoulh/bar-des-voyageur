@@ -233,12 +233,12 @@ function vFactures(){
 }
 
 /* ============ VUES ============ */
-const NAV=[['dashboard','Tableau de bord'],['stock','Stock'],['casiers','Casiers'],['factures','Factures'],['compta','Compta'],['reglages','Réglages']];
+const NAV=[['dashboard','Tableau de bord'],['stock','Stock'],['ventes','Ventes du jour'],['casiers','Casiers'],['factures','Factures'],['compta','Compta'],['reglages','Réglages']];
 function render(){
   $('#mode').textContent=useMongo?'● MongoDB':useSB?'● Supabase':'Mode local (démo)';$('#mode').className='badge'+(useSB||useMongo?' on':'');
   $('#nav').innerHTML=NAV.map(([k,l])=>`<button class="${view===k?'act':''}" data-v="${k}">${l}</button>`).join('');
   $('#nav').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
-  $('#app').innerHTML=({dashboard:vDash,stock:vStock,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
+  $('#app').innerHTML=({dashboard:vDash,stock:vStock,ventes:vVentes,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
   bind();
 }
 function casierBreakdown(){
@@ -263,6 +263,24 @@ function vDash(){
     <div class="leg"><span><b style="background:var(--ok)"></b>Pleins ${c.pl}</span><span><b style="background:var(--acc)"></b>Vides au bar ${c.v}</span><span><b style="background:var(--blue)"></b>Chez fournisseur ${c.f}</span><span><b style="background:var(--bad)"></b>Perdus ${c.pe}</span><span><b style="background:var(--line)"></b>Non localisés ${Math.max(0,c.libre)}</span></div></div>
   <h2>⚠️ Alertes stock bas</h2>
   <div class="card">${low.length?`<table>${low.map(p=>`<tr><td>${esc(p.name)}</td><td class="r low">${casiersPleins(p).toFixed(1)} casiers</td><td class="r sub">seuil ${p.min_casiers}</td></tr>`).join('')}</table>`:'<span class="sub">Tout est OK ✅</span>'}</div>`;
+}
+
+function vVentes(){
+  const P=S.products.filter(p=>p.sell_price_unit>0).sort((a,b)=>a.name.localeCompare(b.name));
+  const noPrice=S.products.filter(p=>!(p.sell_price_unit>0));
+  const days={};S.transactions.filter(t=>t.category==='Ventes'&&String(t.label).startsWith('Fiche ventes')).forEach(t=>days[t.date]=(days[t.date]||0)+ +t.amount);
+  const hist=Object.entries(days).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,14);
+  return `<h2>Fiche de ventes du jour</h2>
+  <form id="vf" class="card"><div class="row"><label style="margin:0">Date<input type="date" name="date" value="${today()}" style="width:160px"></label><label style="margin:0;flex:1">Filtrer<input id="vfilter" placeholder="Rechercher un produit…"></label></div>
+  <div class="tw" style="margin-top:10px"><table><tr><th>Produit</th><th class="r">En stock</th><th class="r">Prix</th><th class="r" style="width:110px">Vendu</th><th class="r">Total</th></tr>
+  ${P.map(p=>`<tr data-name="${esc(p.name.toLowerCase())}"><td>${esc(p.name)}</td><td class="r ${p.stock<=0?'low':'sub'}">${p.stock}</td><td class="r">${eur(p.sell_price_unit)}</td>
+  <td class="r"><input type="number" min="0" name="q_${p.id}" data-price="${p.sell_price_unit}" style="width:90px;text-align:right" placeholder="0"></td><td class="r sub" data-line>0</td></tr>`).join('')||'<tr><td colspan=5 class="sub">Aucun produit avec un prix de vente. Importe les factures puis applique la carte des prix (Réglages).</td></tr>'}</table></div>
+  <div class="row sp" style="margin-top:12px"><div><div class="k">Total ventes</div><div class="v acc" id="vtot">0 FCFA</div></div>
+  <label style="margin:0">Montant encaissé (facultatif)<input type="number" name="cash" id="vcash" style="width:180px"></label>
+  <div><div class="k">Écart de caisse</div><div class="v" id="vgap">—</div></div></div>
+  <div style="margin-top:12px"><button class="b">Enregistrer la fiche</button> <span class="sub">Le stock baisse et une recette « Ventes » est ajoutée en compta.</span></div></form>
+  ${noPrice.length?`<p class="sub">${noPrice.length} produit(s) sans prix de vente, non affichés : ${noPrice.slice(0,8).map(p=>esc(p.name)).join(', ')}${noPrice.length>8?'…':''}</p>`:''}
+  <h2>Ventes des derniers jours</h2><div class="card tw"><table>${hist.map(([d,t])=>`<tr><td>${d}</td><td class="r"><b>${eur(t)}</b></td></tr>`).join('')||'<tr><td class="sub">Aucune fiche enregistrée</td></tr>'}</table></div>`;
 }
 function vStock(){
   return `<div class="row sp"><h2>Produits</h2><button class="b" id="addP">+ Produit</button></div>
@@ -362,6 +380,20 @@ async function addTx(t){const r={id:uid(),...t};S.transactions.push(r);await db.
 function bind(){
   const q=s=>document.querySelectorAll(s);
   for(const id of ['impOMB','impOMB2'])$('#'+id)&&($('#'+id).onclick=async()=>{const n=await importOMB($('#addStock')?.checked);toast(n+' facture(s) importée(s)');view='factures';render()});
+  if($('#vf')){
+    const calc=()=>{let tot=0;document.querySelectorAll('#vf input[data-price]').forEach(i=>{const t=(+i.value||0)*+i.dataset.price;tot+=t;i.closest('tr').querySelector('[data-line]').textContent=t?eur(t):'0'});
+      $('#vtot').textContent=eur(tot);const c=$('#vcash').value;const g=$('#vgap');if(c===''){g.textContent='—';g.className='v'}else{const d=+c-tot;g.textContent=(d>0?'+':'')+eur(d);g.className='v '+(d===0?'ok':'bad')}return tot};
+    $('#vf').oninput=e=>{if(e.target.id==='vfilter'){const f=e.target.value.toLowerCase();document.querySelectorAll('#vf tr[data-name]').forEach(r=>r.style.display=r.dataset.name.includes(f)?'':'none');return}calc()};
+    $('#vf').onsubmit=async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));const total=calc();
+      const items=S.products.map(p=>[p,Math.round(+f['q_'+p.id]||0)]).filter(x=>x[1]>0);
+      if(!items.length)return alert('Aucune quantité saisie.');
+      const neg=items.filter(([p,q])=>p.stock-q<0);
+      if(neg.length&&!confirm('Stock insuffisant pour : '+neg.map(([p])=>p.name).join(', ')+'.\nContinuer quand même ?'))return;
+      for(const [p,q] of items){p.stock-=q;await db.update('products',p.id,{stock:p.stock});
+        const m={id:uid(),date:f.date,product_id:p.id,product_name:p.name,type:'vente',qty:-q,note:'Fiche du jour'};S.movements.push(m);await db.insert('movements',m)}
+      const gap=f.cash!==''?` (encaissé ${eur(+f.cash)}, écart ${eur(+f.cash-total)})`:'';
+      await addTx({date:f.date,kind:'recette',category:'Ventes',label:'Fiche ventes '+f.date+gap,amount:total});
+      render();toast('Fiche enregistrée : '+eur(total))}}
   $('#applyPrix')&&($('#applyPrix').onclick=async()=>{const n=await applyPrix();toast(n+' produit(s) mis à jour');view='stock';render()});
   $('#addP')&&($('#addP').onclick=()=>prodForm());
   q('[data-edit]').forEach(b=>b.onclick=()=>prodForm(S.products.find(p=>p.id===b.dataset.edit)));

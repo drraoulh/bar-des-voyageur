@@ -124,7 +124,6 @@ code{background:var(--sheet2);padding:1px 5px;border-radius:4px;font-size:13px}
 .dl{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.dact{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
 
 .who{margin-left:auto}.who[hidden]{display:none}
-.demobar{background:var(--yellow);border:2px solid var(--ink);border-radius:6px;padding:8px 12px;margin-bottom:14px;font-size:14px}
 .chips,.who-list{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 .chip{background:var(--sheet);border:1.5px solid #b8c2b6;border-radius:99px;padding:7px 14px;font:500 14.5px "IBM Plex Sans",sans-serif;cursor:pointer;color:var(--ink)}
 .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
@@ -386,7 +385,7 @@ const PRIMARY=['caisse','notes','dashboard','stock','dettes'];
 
 const NAV=[['caisse','Caisse'],['notes','Notes'],['dashboard','Accueil'],['stock','Stock'],['dettes','Dettes'],['ventes','Ventes'],['sorties','Sorties'],['rapports','Rapports'],['cloture','Clôture'],['casiers','Casiers'],['factures','Factures'],['compta','Compta'],['equipe','Équipe'],['reglages','Réglages']];
 function render(){
-  $('#mode').textContent=S.loadError?'Hors ligne':DEMO?'Démo':S.loaded?'Connecté':'Chargement…';$('#mode').className='badge'+(S.loaded?' on':S.loadError?' off':'');
+  $('#mode').textContent=S.loadError?'Hors ligne':DEMO?'':S.loaded?'Connecté':'Chargement…';$('#mode').className='badge'+(S.loaded?' on':S.loadError?' off':'');$('#mode').hidden=!!DEMO&&!S.loadError;
   if(S.loadError){$('#app').innerHTML=`<div class="card" style="max-width:460px;margin:30px auto"><h2>Impossible de joindre la base</h2><p>Vérifie ta connexion internet, puis réessaie.</p><p class="sub">${esc(S.loadError)}</p><button class="b" id="retry" type="button">Réessayer</button></div>`;$('#retry').onclick=()=>{$('#mode').textContent='Chargement…';load()};return}
   if(!S.loaded){$('#app').innerHTML='<p class="sub" style="padding:20px">Chargement des données…</p>';return}
   if(!S.user){$('#nav').innerHTML='';$('#who').hidden=true;$('#gear').hidden=true;$('#app').innerHTML=vLogin();bindPos();return}
@@ -399,7 +398,7 @@ function render(){
   $('#morebox').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
   $('#nav').onclick=e=>{if(e.target.dataset.v){view=e.target.dataset.v;render()}};
   const title=(NAV.find(x=>x[0]===view)||[,''])[1];
-  $('#app').innerHTML=`${DEMO?'<div class="demobar noprint" role="status"><b>Démonstration</b> : toutes les données sont fictives et rien n’est enregistré. Recharge la page pour repartir de zéro. PIN : Patron 1234, Armel 1111, Maeva 2222.</div>':''}<div class="printhead">Bar des Voyageurs, Nkolmesseng — ${title} — imprimé le ${today()}</div>${view==='reglages'||view==='caisse'?'':'<div class="noprint" style="text-align:right;margin:-6px 0 10px"><button class="g btn sm" data-print type="button">Imprimer cette page</button></div>'}`+({dashboard:vDash,caisse:vCaisse,notes:vNotes,sorties:vSorties,rapports:vRapports,cloture:vCloture,equipe:vEquipe,stock:vStock,inventaire:vInventaire,ventes:vVentes,dettes:vDettes,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
+  $('#app').innerHTML=`<div class="printhead">Bar des Voyageurs, Nkolmesseng — ${title} — imprimé le ${today()}</div>${view==='reglages'||view==='caisse'?'':'<div class="noprint" style="text-align:right;margin:-6px 0 10px"><button class="g btn sm" data-print type="button">Imprimer cette page</button></div>'}`+({dashboard:vDash,caisse:vCaisse,notes:vNotes,sorties:vSorties,rapports:vRapports,cloture:vCloture,equipe:vEquipe,stock:vStock,inventaire:vInventaire,ventes:vVentes,dettes:vDettes,factures:vFactures,casiers:vCasiers,compta:vCompta,reglages:vReglages})[view]();
   bind();
 }
 function casierBreakdown(sup='OMB'){

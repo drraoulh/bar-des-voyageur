@@ -4,8 +4,8 @@
 
 const ROLES = { patron: 'Patron', caissier: 'Caissier', serveur: 'Serveur' };
 const ACCESS = {
-  patron: ['caisse', 'notes', 'dashboard', 'stock', 'ventes', 'rapports', 'cloture', 'dettes', 'casiers', 'factures', 'compta', 'equipe', 'reglages'],
-  caissier: ['caisse', 'notes', 'dashboard', 'ventes', 'cloture', 'dettes', 'casiers'],
+  patron: ['caisse', 'notes', 'dashboard', 'stock', 'ventes', 'sorties', 'rapports', 'cloture', 'dettes', 'casiers', 'factures', 'compta', 'equipe', 'reglages'],
+  caissier: ['caisse', 'notes', 'dashboard', 'ventes', 'sorties', 'cloture', 'dettes', 'casiers'],
   serveur: ['caisse', 'notes']
 };
 const DEFAULT_METHODS = ['Cash', 'MTN MoMo', 'Orange Money', 'À crédit'];
@@ -75,10 +75,10 @@ async function saveCur() {
   if (!S.orders.includes(o)) S.orders.push(o);
   try { await db.upsert('orders', o); } catch (e) { toast('Note non enregistrée : ' + e.message); }
 }
-function addItem(p) {
+function addItem(p, n = 1) {
   const o = S.cur;
   const it = o.items.find(i => i.product_id === p.id);
-  if (it) it.qty++; else o.items.push({ product_id: p.id, name: p.name, qty: 1, price: +p.sell_price_unit });
+  if (it) it.qty += n; else o.items.push({ product_id: p.id, name: p.name, qty: n, price: +p.sell_price_unit });
   o.total = orderTotal(o); scheduleSave();
 }
 
@@ -88,7 +88,7 @@ function tilesHTML() {
   const q = (S.q || '').toLowerCase(), cat = S.cat || 'Tous';
   return sellable().filter(p => (cat === 'Tous' || p.category === cat) && p.name.toLowerCase().includes(q)).map(p => {
     const it = S.cur.items.find(i => i.product_id === p.id);
-    return `<button type="button" class="tile${p.stock <= 0 ? ' out' : ''}" data-pos="add" data-id="${p.id}"><b>${esc(p.name)}</b><span>${eur(p.sell_price_unit)}</span><em class="${p.stock <= 0 ? 'low' : ''}">${p.stock} en stock</em>${it ? `<i class="qb">${it.qty}</i>` : ''}</button>`;
+    return `<div class="tile${p.stock <= 0 ? ' out' : ''}"><button type="button" class="tbtn" data-pos="add" data-id="${p.id}"><b>${esc(p.name)}</b><span>${eur(p.sell_price_unit)}</span><em class="${p.stock <= 0 ? 'low' : ''}">${stockFmt(p)}</em></button><button type="button" class="tcase" data-pos="addcase" data-id="${p.id}" aria-label="Ajouter un casier de ${p.units_per_casier} ${esc(p.name)}">+ casier de ${p.units_per_casier}</button>${it ? `<i class="qb">${it.qty}</i>` : ''}</div>`;
   }).join('') || '<p class="sub">Aucun produit. Applique la carte des prix dans Réglages.</p>';
 }
 function vCaisse() {
@@ -105,6 +105,7 @@ function obarHTML() {
   const o = S.cur, n = o.items.reduce((a, i) => a + i.qty, 0);
   return `<span>${n} article${n > 1 ? 's' : ''}</span><b>${eur(orderTotal(o))}</b><button class="b sm" type="button" data-pos="goto">Voir la note</button>`;
 }
+const lineCases = i => { const pr = S.products.find(x => x.id === i.product_id), u = pr ? +pr.units_per_casier || 12 : 12; return i.qty >= u ? ' · ' + unitsFmt(i.qty, u) : ''; };
 function orderPanelHTML() {
   const o = S.cur;
   if (S.paying) return payPanelHTML();
@@ -112,7 +113,7 @@ function orderPanelHTML() {
   return `<div class="card">
    <label>Note ouverte<select id="osw"><option value="">Nouvelle note (n°${S.cur.id && !S.orders.includes(S.cur) ? S.cur.number : nextNumber()})</option>${open.map(x => `<option value="${x.id}"${x.id === o.id ? ' selected' : ''}>n°${x.number} ${esc(x.label || 'sans nom')} — ${eur(x.total)}</option>`).join('')}</select></label>
    <label>Table ou client<input id="olabel" value="${esc(o.label)}" placeholder="Ex. Table 3, Armel" autocomplete="off"></label>
-   <table class="lines">${o.items.map(i => `<tr><td>${esc(i.name)}<div class="sub">${eur(i.price)}</div></td><td class="r"><button class="g btn sm" type="button" data-pos="dec" data-id="${i.product_id}" aria-label="Moins">−</button><span class="qn">${i.qty}</span><button class="g btn sm" type="button" data-pos="inc" data-id="${i.product_id}" aria-label="Plus">+</button></td><td class="r"><b>${eur(i.qty * i.price)}</b></td></tr>`).join('') || '<tr><td class="sub">Touche une boisson pour l’ajouter à la note.</td></tr>'}</table>
+   <table class="lines">${o.items.map(i => `<tr><td>${esc(i.name)}<div class="sub">${eur(i.price)} la bouteille${lineCases(i)}</div></td><td class="r"><button class="g btn sm" type="button" data-pos="dec" data-id="${i.product_id}" aria-label="Moins">−</button><span class="qn">${i.qty}</span><button class="g btn sm" type="button" data-pos="inc" data-id="${i.product_id}" aria-label="Plus">+</button></td><td class="r"><b>${eur(i.qty * i.price)}</b></td></tr>`).join('') || '<tr><td class="sub">Touche une boisson pour l’ajouter à la note.</td></tr>'}</table>
    <div class="otot"><span>Total</span><b>${eur(orderTotal(o))}</b></div>
    <div class="row" style="margin-top:12px"><button class="b" type="button" data-pos="pay"${o.items.length ? '' : ' disabled'}>Encaisser</button><button class="g btn" type="button" data-pos="hold"${o.items.length ? '' : ' disabled'}>Garder ouverte</button>${S.orders.includes(o) ? '<button class="d" type="button" data-pos="void">Annuler la note</button>' : ''}</div></div>`;
 }
@@ -221,6 +222,40 @@ function vCloture() {
   <h2>Dernières clôtures</h2><div class="card tw"><table><tr><th>Jour</th><th>Par</th><th class="r">Attendu</th><th class="r">Compté</th><th class="r">Écart</th></tr>${S.day_closings.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 15).map(c => `<tr><td>${c.date}</td><td>${esc(c.by)}</td><td class="r">${eur(c.cash_expected)}</td><td class="r">${eur(c.cash_counted)}</td><td class="r ${+c.gap ? 'low' : ''}">${eur(c.gap)}</td></tr>`).join('') || '<tr><td class="sub">Aucune clôture.</td></tr>'}</table></div>`;
 }
 
+
+/* ---------- Sorties par jour ---------- */
+function vSorties() {
+  const O = S.orders.filter(o => o.status === 'paid' && inPeriod(o.date));
+  const cat = S.scat || 'Tous';
+  const prodOf = n => S.products.find(x => x.name === n);
+  const rows = {}, days = {}, mat = {};
+  O.forEach(o => o.items.forEach(i => {
+    const pr = prodOf(i.name), c = pr ? pr.category : 'Autres';
+    if (cat !== 'Tous' && c !== cat) return;
+    const r = rows[i.name] = rows[i.name] || { q: 0, ca: 0, u: pr ? +pr.units_per_casier || 12 : 12 };
+    r.q += i.qty; r.ca += i.qty * i.price;
+    const d = days[o.date] = days[o.date] || { q: 0, ca: 0 }; d.q += i.qty; d.ca += i.qty * i.price;
+    (mat[i.name] = mat[i.name] || {})[o.date] = ((mat[i.name] || {})[o.date] || 0) + i.qty;
+  }));
+  const dayKeys = Object.keys(days).sort().reverse();
+  const best = dayKeys.slice().sort((a, b) => days[b].ca - days[a].ca)[0];
+  const cols = dayKeys.slice(0, 14).reverse();
+  const cats = ['Tous', ...new Set(S.products.map(p => p.category))];
+  const totQ = dayKeys.reduce((a, d) => a + days[d].q, 0), totCA = dayKeys.reduce((a, d) => a + days[d].ca, 0);
+  const prodRows = Object.entries(rows).sort((a, b) => b[1].q - a[1].q);
+  return `<h2>Sorties par jour</h2>${periodBar()}
+  <div class="chips noprint">${cats.map(c => `<button type="button" class="chip${cat === c ? ' on' : ''}" data-pos="scat" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+  <div class="facts"><div><div class="k">Bouteilles sorties</div><div class="v">${totQ}</div><div class="sub">${unitsFmt(totQ, 12)} en casiers de 12</div></div>
+  <div><div class="k">Montant des sorties</div><div class="v">${eur(totCA)}</div><div class="sub">${periodLabel()}</div></div>
+  <div><div class="k">Meilleur jour</div><div class="v ok">${best ? eur(days[best].ca) : '—'}</div><div class="sub">${best ? best + ', ' + days[best].q + ' bouteilles' : 'aucune vente'}</div></div></div>
+  <h2>Jour par jour</h2>
+  <div class="card tw"><table><tr><th>Jour</th><th class="r">Bouteilles</th><th class="r">Casiers (de 12)</th><th class="r">Montant</th></tr>${dayKeys.map(d => `<tr><td>${d}${d === best ? ' <span class="tag in">record</span>' : ''}</td><td class="r">${days[d].q}</td><td class="r">${unitsFmt(days[d].q, 12)}</td><td class="r"><b>${eur(days[d].ca)}</b></td></tr>`).join('') || '<tr><td colspan=4 class="sub">Aucune sortie sur cette période. Les ventes de la Caisse et de la fiche rapide apparaissent ici.</td></tr>'}</table></div>
+  ${prodRows.length ? `<h2>Chaque produit, chaque jour</h2><p class="sub">Bouteilles sorties, ${cols.length} dernier${cols.length > 1 ? 's' : ''} jour${cols.length > 1 ? 's' : ''} de la période.</p>
+  <div class="card tw mat"><table><tr><th>Produit</th>${cols.map(d => `<th class="r">${d.slice(5)}</th>`).join('')}<th class="r">Total</th></tr>${prodRows.map(([n, r]) => `<tr><td>${esc(n)}</td>${cols.map(d => `<td class="r">${mat[n][d] || '<span class="sub">·</span>'}</td>`).join('')}<td class="r"><b>${r.q}</b></td></tr>`).join('')}</table></div>
+  <h2>Par produit</h2><div class="card tw"><table><tr><th>Produit</th><th class="r">Bouteilles</th><th class="r">En casiers</th><th class="r">Montant</th><th class="r">Meilleur jour</th></tr>${prodRows.map(([n, r]) => { const m = mat[n], bd = Object.keys(m).sort((a, b) => m[b] - m[a])[0]; return `<tr><td>${esc(n)}</td><td class="r">${r.q}</td><td class="r">${unitsFmt(r.q, r.u)}</td><td class="r">${eur(r.ca)}</td><td class="r">${m[bd]} le ${bd.slice(5)}</td></tr>`; }).join('')}</table></div>` : ''}
+  <div class="row noprint" style="margin-top:12px"><button class="g btn" id="csvSorties" type="button">Exporter les sorties (CSV)</button></div>`;
+}
+
 /* ---------- Rapports ---------- */
 const weekStart = d => { const x = new Date(d + 'T00:00:00Z'); const k = (x.getUTCDay() + 6) % 7; x.setUTCDate(x.getUTCDate() - k); return x.toISOString().slice(0, 10); };
 function vRapports() {
@@ -271,6 +306,7 @@ async function posClick(e) {
   if (a === 'sel') { S.loginSel = id; render(); return; }
   if (a === 'cat') { S.cat = t.dataset.v; render(); return; }
   if (a === 'add') { addItem(prod()); refreshOrder(); return; }
+  if (a === 'addcase') { const pr = prod(); addItem(pr, +pr.units_per_casier || 12); refreshOrder(); return; }
   if (a === 'inc' || a === 'dec') { const it = o.items.find(i => i.product_id === id); it.qty += a === 'inc' ? 1 : -1; if (it.qty <= 0) o.items = o.items.filter(i => i !== it); o.total = orderTotal(o); scheduleSave(); refreshOrder(); return; }
   if (a === 'goto') { const p = $('#orderpanel'); if (p) p.scrollIntoView({ behavior: 'smooth' }); return; }
   if (a === 'pay') { await saveCur(); S.paying = true; S.method = methods()[0]; refreshOrder(); return; }
@@ -294,6 +330,7 @@ async function posClick(e) {
   if (a === 'rename') { const x = S.orders.find(y => y.id === id); const n = prompt('Nouvelle table ou nom pour la note n°' + x.number, x.label || ''); if (n === null) return; x.label = n.trim(); await db.update('orders', x.id, { label: x.label }); logAct('changement de table', 'Note n°' + x.number + ' → ' + x.label); render(); return; }
   if (a === 'voidn') { await voidOrder(S.orders.find(x => x.id === id)); return; }
   if (a === 'reprint') { printTicket(S.orders.find(x => x.id === id)); return; }
+  if (a === 'scat') { S.scat = t.dataset.v; render(); return; }
   if (a === 'grp') { S.grp = t.dataset.v; render(); return; }
   if (a === 'setpin') { const s = S.staff.find(x => x.id === id); const p = prompt('Nouveau PIN pour ' + s.name + ' (4 à 8 chiffres)'); if (!p) return; if (!/^\d{4,8}$/.test(p.trim())) return alert('Le PIN doit avoir 4 à 8 chiffres.'); s.pin_hash = await pinHash(p.trim()); await db.update('staff', s.id, { pin_hash: s.pin_hash }); logAct('PIN modifié', s.name); toast('PIN modifié'); return; }
   if (a === 'toggle') { const s = S.staff.find(x => x.id === id); if (s.active && s.role === 'patron' && S.staff.filter(x => x.role === 'patron' && x.active).length < 2) return alert('Il faut garder au moins un patron actif.'); s.active = !s.active; await db.update('staff', s.id, { active: s.active }); logAct(s.active ? 'compte réactivé' : 'compte désactivé', s.name); render(); return; }
@@ -343,6 +380,7 @@ async function posSubmit(e) {
 }
 function logout() { localStorage.removeItem('bdv_user'); S.user = null; S.cur = null; S.paying = false; S.loginSel = null; render(); }
 function bindPos() {
+  const cs = $('#csvSorties'); if (cs) cs.onclick = () => { const O = S.orders.filter(o => o.status === 'paid' && inPeriod(o.date)); const rows = ['date;produit;bouteilles;montant']; O.forEach(o => o.items.forEach(i => rows.push([o.date, i.name, i.qty, i.qty * i.price].join(';')))); dlf('sorties-par-jour.csv', rows.join('\n'), 'text/csv'); };
   const app = $('#app'); app.onclick = posClick; app.oninput = posInput; app.onchange = posChange; app.onsubmit = posSubmit;
   const who = $('#who'); if (who) who.onclick = logout;
 }
